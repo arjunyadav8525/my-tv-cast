@@ -16,6 +16,12 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInAccount
+import com.google.android.gms.auth.api.signin.GoogleSignInClient
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.Scope
 
 class MainActivity : AppCompatActivity() {
 
@@ -24,12 +30,27 @@ class MainActivity : AppCompatActivity() {
     private lateinit var imageView: ImageView
     private lateinit var tvPlaceholder: TextView
     private lateinit var etDriveLink: EditText
+    private lateinit var btnDriveLogin: Button
+    private lateinit var googleSignInClient: GoogleSignInClient
+
+    private val DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
 
     private val pickMedia = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             handleSelectedUri(uri)
         } else {
             Toast.makeText(this, "कोई फाइल नहीं चुनी गई", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val signInLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
+        try {
+            val account = task.getResult(ApiException::class.java)
+            updateDriveButton(account)
+            Toast.makeText(this, "Drive Login सफल: ${account?.email}", Toast.LENGTH_SHORT).show()
+        } catch (e: ApiException) {
+            Toast.makeText(this, "Login फेल (Code: ${e.statusCode})", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -45,7 +66,15 @@ class MainActivity : AppCompatActivity() {
         val btnConnectTv: Button = findViewById(R.id.btnConnectTv)
         val btnPickMedia: Button = findViewById(R.id.btnPickMedia)
         val btnPlayLink: Button = findViewById(R.id.btnPlayLink)
-        val btnDriveLogin: Button = findViewById(R.id.btnDriveLogin)
+        btnDriveLogin = findViewById(R.id.btnDriveLogin)
+
+        val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestEmail()
+            .requestScopes(Scope(DRIVE_READONLY_SCOPE))
+            .build()
+        googleSignInClient = GoogleSignIn.getClient(this, gso)
+
+        updateDriveButton(GoogleSignIn.getLastSignedInAccount(this))
 
         btnConnectTv.setOnClickListener {
             openCastSettings()
@@ -66,8 +95,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnDriveLogin.setOnClickListener {
-            Toast.makeText(this, "Gmail Google Drive लॉगिन अगले अपडेट में जुड़ेगा", Toast.LENGTH_SHORT).show()
+            val existing = GoogleSignIn.getLastSignedInAccount(this)
+            if (existing != null) {
+                Toast.makeText(this, "आप पहले से लॉगिन हैं: ${existing.email}", Toast.LENGTH_SHORT).show()
+            } else {
+                signInLauncher.launch(googleSignInClient.signInIntent)
+            }
         }
+    }
+
+    private fun updateDriveButton(account: GoogleSignInAccount?) {
+        btnDriveLogin.text = if (account != null) "Drive: OK" else "Drive Login"
     }
 
     private fun handleSelectedUri(uri: Uri) {
@@ -87,13 +125,11 @@ class MainActivity : AppCompatActivity() {
         tvPlaceholder.visibility = View.GONE
         imageView.visibility = View.GONE
         playerView.visibility = View.VISIBLE
-
         if (player == null) {
             player = ExoPlayer.Builder(this).build()
             playerView.player = player
         }
-        val mediaItem = MediaItem.fromUri(uri)
-        player?.setMediaItem(mediaItem)
+        player?.setMediaItem(MediaItem.fromUri(uri))
         player?.prepare()
         player?.playWhenReady = true
     }
@@ -111,11 +147,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun convertGoogleDriveUrl(url: String): String {
-        val regex = Regex("/d/([a-zA-Z0-9_-]+)")
-        val match = regex.find(url)
+        val match = Regex("/d/([a-zA-Z0-9_-]+)").find(url)
         return if (match != null) {
-            val fileId = match.groupValues[1]
-            "https://drive.google.com/uc?export=download&id=$fileId"
+            "https://drive.google.com/uc?export=download&id=${match.groupValues[1]}"
         } else {
             url
         }
