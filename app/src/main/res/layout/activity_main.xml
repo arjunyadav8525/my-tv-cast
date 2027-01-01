@@ -1,153 +1,507 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.drawerlayout.widget.DrawerLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/drawerLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#0B1220">
 
-    <ScrollView
-        android:id="@+id/homeContainer"
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:padding="16dp">
+        android:layout_height="match_parent">
 
         <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="My TV Cast"
-                android:textColor="#FFFFFF"
-                android:textSize="28sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/statusText"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Cloud chunein ya link paste karein"
-                android:textColor="#94A3B8"
-                android:textSize="13sp" />
-
-            <GridLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:columnCount="2"
-                android:useDefaultMargins="true">
-
-                <Button android:id="@+id/btnGDrive" android:layout_width="0dp" android:layout_height="76dp" android:layout_columnWeight="1" android:backgroundTint="#1D4ED8" android:text="Google Drive\n(Bypass)" android:textAllCaps="false" android:textColor="#FFFFFF" />
-                <Button android:id="@+id/btnTeraBox" android:layout_width="0dp" android:layout_height="76dp" android:layout_columnWeight="1" android:backgroundTint="#7C3AED" android:text="TeraBox\n(Share Link)" android:textAllCaps="false" android:textColor="#FFFFFF" />
-                <Button android:id="@+id/btnDropbox" android:layout_width="0dp" android:layout_height="76dp" android:layout_columnWeight="1" android:backgroundTint="#0284C7" android:text="Dropbox\n(Direct)" android:textAllCaps="false" android:textColor="#FFFFFF" />
-                <Button android:id="@+id/btnOneDrive" android:layout_width="0dp" android:layout_height="76dp" android:layout_columnWeight="1" android:backgroundTint="#0F766E" android:text="OneDrive\n(Direct)" android:textAllCaps="false" android:textColor="#FFFFFF" />
-                <Button android:id="@+id/btnWebDav" android:layout_width="0dp" android:layout_height="76dp" android:layout_columnWeight="1" android:backgroundTint="#4F46E5" android:text="WebDAV\n(pCloud/Yandex)" android:textAllCaps="false" android:textColor="#FFFFFF" />
-                <Button android:id="@+id/btnDirectUrl" android:layout_width="0dp" android:layout_height="76dp" android:layout_columnWeight="1" android:backgroundTint="#BE185D" android:text="Direct / IPTV\n(MP4/MKV/M3U8)" android:textAllCaps="false" android:textColor="#FFFFFF" />
-                <Button android:id="@+id/btnLocalGallery" android:layout_width="0dp" android:layout_height="64dp" android:layout_columnSpan="2" android:layout_columnWeight="1" android:layout_gravity="fill_horizontal" android:backgroundTint="#D97706" android:text="Phone Gallery (Offline Video)" android:textAllCaps="false" android:textColor="#FFFFFF" />
-            </GridLayout>
-            <EditText
-                android:id="@+id/urlInput"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:background="#1E293B"
-                android:hint="Video ya Share link paste karein..."
-                android:padding="14dp"
-                android:textColor="#FFFFFF"
-                android:textColorHint="#64748B" />
-
-            <EditText
-                android:id="@+id/cookieInput"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="#1E293B"
-                android:hint="(Optional) TeraBox Cookie (ndus=...)"
-                android:padding="12dp"
-                android:textColor="#FFFFFF"
-                android:textColorHint="#64748B"
-                android:visibility="gone" />
-
-            <Button
-                android:id="@+id/btnPlayNow"
-                android:layout_width="match_parent"
-                android:layout_height="54dp"
-                android:layout_marginTop="14dp"
-                android:backgroundTint="#2563EB"
-                android:text="Play on Phone (ExoPlayer)"
-                android:textAllCaps="false"
-                android:textColor="#FFFFFF"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/btnCastDirect"
-                android:layout_width="match_parent"
-                android:layout_height="52dp"
-                android:layout_marginTop="8dp"
-                android:backgroundTint="#0891B2"
-                android:text="Find &amp; Cast to Samsung TV (DLNA)"
-                android:textAllCaps="false"
-                android:textColor="#FFFFFF"
-                android:textSize="15sp" />
-
-        </LinearLayout>
-    </ScrollView>
-    <FrameLayout
-        android:id="@+id/playerContainer"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="#000000"
-        android:visibility="gone">
-
-        <androidx.media3.ui.PlayerView
-            android:id="@+id/playerView"
+            android:id="@+id/homeContainer"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            app:use_controller="false" />
-
-        <LinearLayout
-            android:id="@+id/topControls"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="#99000000"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:padding="10dp">
-            <Button android:id="@+id/btnBack" android:layout_width="wrap_content" android:layout_height="wrap_content" android:backgroundTint="#334155" android:text="← Back" android:textAllCaps="false" android:textColor="#FFFFFF" />
-            <TextView android:id="@+id/playerTitle" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:layout_weight="1" android:ellipsize="end" android:singleLine="true" android:text="Video" android:textColor="#FFFFFF" android:textSize="15sp" android:textStyle="bold" />
-            <Button android:id="@+id/btnCastOverlay" android:layout_width="wrap_content" android:layout_height="wrap_content" android:backgroundTint="#06B6D4" android:text="Cast TV" android:textAllCaps="false" android:textColor="#FFFFFF" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/centerControls"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:gravity="center"
-            android:orientation="horizontal">
-            <Button android:id="@+id/btnRew" android:layout_width="64dp" android:layout_height="64dp" android:backgroundTint="#66000000" android:text="↺10" android:textColor="#FFFFFF" />
-            <Button android:id="@+id/btnPlayPause" android:layout_width="82dp" android:layout_height="82dp" android:layout_marginHorizontal="22dp" android:backgroundTint="#A855F7" android:text="❚❚" android:textColor="#FFFFFF" android:textSize="22sp" />
-            <Button android:id="@+id/btnFwd" android:layout_width="64dp" android:layout_height="64dp" android:backgroundTint="#66000000" android:text="↻10" android:textColor="#FFFFFF" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/bottomControls"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_gravity="bottom"
-            android:background="#99000000"
             android:orientation="vertical"
-            android:padding="10dp">
-            <SeekBar android:id="@+id/seekBar" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="1000" />
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center" android:orientation="horizontal">
-                <Button android:id="@+id/btnAspect" android:layout_width="wrap_content" android:layout_height="wrap_content" android:backgroundTint="#334155" android:text="Fit" android:textAllCaps="false" android:textColor="#FFFFFF" />
-                <Button android:id="@+id/btnRotate" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:backgroundTint="#334155" android:text="Rotate" android:textAllCaps="false" android:textColor="#FFFFFF" />
-                <Button android:id="@+id/btnLock" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:backgroundTint="#334155" android:text="Lock" android:textAllCaps="false" android:textColor="#FFFFFF" />
+            android:background="#0B1220">
+
+            <LinearLayout
+                android:id="@+id/homeTopBar"
+                android:layout_width="match_parent"
+                android:layout_height="58dp"
+                android:background="#111A2E"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="10dp">
+
+                <ImageButton
+                    android:id="@+id/btnDrawerMenu"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Menu"
+                    android:src="@drawable/ic_menu" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/homeTitle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="My TV Cast"
+                        android:textColor="#FFFFFF"
+                        android:textSize="19sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvConnectedBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="No TV connected"
+                        android:textColor="#94A3B8"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <ImageButton
+                    android:id="@+id/btnHomeCast"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Cast to TV"
+                    android:src="@drawable/ic_cast" />
+            </LinearLayout>
+
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:fillViewport="true">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="14dp">
+
+                    <TextView
+                        android:id="@+id/statusText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Cloud service chunein ya video link paste karein"
+                        android:textColor="#94A3B8"
+                        android:textSize="12sp" />
+
+                    <LinearLayout
+                        android:id="@+id/linkCard"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/bg_card"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <ImageView
+                                android:id="@+id/activeCloudIcon"
+                                android:layout_width="28dp"
+                                android:layout_height="28dp"
+                                android:src="@drawable/ic_gdrive" />
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="10dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:id="@+id/activeCloudTitle"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="Google Drive"
+                                    android:textColor="#FFFFFF"
+                                    android:textSize="16sp"
+                                    android:textStyle="bold" />
+
+                                <TextView
+                                    android:id="@+id/activeCloudSub"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:text="Public share link paste karein"
+                                    android:textColor="#94A3B8"
+                                    android:textSize="11sp" />
+                            </LinearLayout>
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <EditText
+                                android:id="@+id/urlInput"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:background="@drawable/bg_input"
+                                android:hint="Google Drive link paste karein..."
+                                android:inputType="textUri"
+                                android:maxLines="2"
+                                android:padding="12dp"
+                                android:textColor="#FFFFFF"
+                                android:textColorHint="#64748B"
+                                android:textSize="13sp" />
+
+                            <ImageButton
+                                android:id="@+id/btnPasteUrl"
+                                android:layout_width="44dp"
+                                android:layout_height="44dp"
+                                android:layout_marginStart="8dp"
+                                android:background="@drawable/bg_input"
+                                android:contentDescription="Paste"
+                                android:src="@drawable/ic_paste" />
+                        </LinearLayout>
+
+                        <EditText
+                            android:id="@+id/cookieInput"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/bg_input"
+                            android:hint="(Optional) TeraBox Cookie (ndus=...)"
+                            android:padding="12dp"
+                            android:textColor="#FFFFFF"
+                            android:textColorHint="#64748B"
+                            android:textSize="13sp"
+                            android:visibility="gone" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:orientation="horizontal">
+
+                            <Button
+                                android:id="@+id/btnPlayNow"
+                                android:layout_width="0dp"
+                                android:layout_height="48dp"
+                                android:layout_weight="1"
+                                android:backgroundTint="#2563EB"
+                                android:text="Play on Phone"
+                                android:textAllCaps="false"
+                                android:textColor="#FFFFFF"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <Button
+                                android:id="@+id/btnCastDirect"
+                                android:layout_width="0dp"
+                                android:layout_height="48dp"
+                                android:layout_marginStart="8dp"
+                                android:layout_weight="1"
+                                android:backgroundTint="#0891B2"
+                                android:text="Cast to TV"
+                                android:textAllCaps="false"
+                                android:textColor="#FFFFFF"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:layout_marginBottom="8dp"
+                        android:text="Cloud Services &amp; Files"
+                        android:textColor="#E2E8F0"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <GridLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:columnCount="3"
+                        android:useDefaultMargins="true">
+
+                        <LinearLayout android:id="@+id/tileGDrive" android:layout_width="0dp" android:layout_height="84dp" android:layout_columnWeight="1" android:background="@drawable/bg_card" android:clickable="true" android:focusable="true" android:gravity="center" android:orientation="vertical" android:padding="8dp">
+                            <ImageView android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_gdrive"/>
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Google Drive" android:textColor="#FFFFFF" android:textSize="11sp" android:textStyle="bold"/>
+                        </LinearLayout>
+
+                        <LinearLayout android:id="@+id/tileTeraBox" android:layout_width="0dp" android:layout_height="84dp" android:layout_columnWeight="1" android:background="@drawable/bg_card" android:clickable="true" android:focusable="true" android:gravity="center" android:orientation="vertical" android:padding="8dp">
+                            <ImageView android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_terabox"/>
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="TeraBox" android:textColor="#FFFFFF" android:textSize="11sp" android:textStyle="bold"/>
+                        </LinearLayout>
+
+                        <LinearLayout android:id="@+id/tileOneDrive" android:layout_width="0dp" android:layout_height="84dp" android:layout_columnWeight="1" android:background="@drawable/bg_card" android:clickable="true" android:focusable="true" android:gravity="center" android:orientation="vertical" android:padding="8dp">
+                            <ImageView android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_onedrive"/>
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="OneDrive" android:textColor="#FFFFFF" android:textSize="11sp" android:textStyle="bold"/>
+                        </LinearLayout>
+
+                        <LinearLayout android:id="@+id/tileDropbox" android:layout_width="0dp" android:layout_height="84dp" android:layout_columnWeight="1" android:background="@drawable/bg_card" android:clickable="true" android:focusable="true" android:gravity="center" android:orientation="vertical" android:padding="8dp">
+                            <ImageView android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_dropbox"/>
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Dropbox" android:textColor="#FFFFFF" android:textSize="11sp" android:textStyle="bold"/>
+                        </LinearLayout>
+
+                        <LinearLayout android:id="@+id/tileWebDav" android:layout_width="0dp" android:layout_height="84dp" android:layout_columnWeight="1" android:background="@drawable/bg_card" android:clickable="true" android:focusable="true" android:gravity="center" android:orientation="vertical" android:padding="8dp">
+                            <ImageView android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_webdav"/>
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="WebDAV" android:textColor="#FFFFFF" android:textSize="11sp" android:textStyle="bold"/>
+                        </LinearLayout>
+
+                        <LinearLayout android:id="@+id/tileDirect" android:layout_width="0dp" android:layout_height="84dp" android:layout_columnWeight="1" android:background="@drawable/bg_card" android:clickable="true" android:focusable="true" android:gravity="center" android:orientation="vertical" android:padding="8dp">
+                            <ImageView android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_direct"/>
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Direct / IPTV" android:textColor="#FFFFFF" android:textSize="11sp" android:textStyle="bold"/>
+                        </LinearLayout>
+
+                        <LinearLayout android:id="@+id/tileLocalFiles" android:layout_width="0dp" android:layout_height="84dp" android:layout_columnWeight="1" android:background="@drawable/bg_card" android:clickable="true" android:focusable="true" android:gravity="center" android:orientation="vertical" android:padding="8dp">
+                            <ImageView android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_folder"/>
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Phone Files" android:textColor="#FFFFFF" android:textSize="11sp" android:textStyle="bold"/>
+                        </LinearLayout>
+
+                        <LinearLayout android:id="@+id/tileScanTv" android:layout_width="0dp" android:layout_height="84dp" android:layout_columnWeight="1" android:background="@drawable/bg_card" android:clickable="true" android:focusable="true" android:gravity="center" android:orientation="vertical" android:padding="8dp">
+                            <ImageView android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_tv"/>
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Connect TV" android:textColor="#FFFFFF" android:textSize="11sp" android:textStyle="bold"/>
+                        </LinearLayout>
+
+                        <LinearLayout android:id="@+id/tileRecent" android:layout_width="0dp" android:layout_height="84dp" android:layout_columnWeight="1" android:background="@drawable/bg_card" android:clickable="true" android:focusable="true" android:gravity="center" android:orientation="vertical" android:padding="8dp">
+                            <ImageView android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_history"/>
+                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Recent Media" android:textColor="#FFFFFF" android:textSize="11sp" android:textStyle="bold"/>
+                        </LinearLayout>
+                    </GridLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="16dp"
+                        android:layout_marginBottom="6dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Recent Media"
+                            android:textColor="#E2E8F0"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btnClearHistory"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:padding="4dp"
+                            android:text="Clear"
+                            android:textColor="#60A5FA"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/recentListContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </LinearLayout>
+            </ScrollView>
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/playerContainer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#000000"
+            android:visibility="gone">
+
+            <androidx.media3.ui.PlayerView
+                android:id="@+id/playerView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                app:surface_type="texture_view"
+                app:use_controller="false" />
+
+            <View
+                android:id="@+id/nightModeOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#88000000"
+                android:clickable="false"
+                android:focusable="false"
+                android:visibility="gone" />
+
+            <View
+                android:id="@+id/playerTouchLayer"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <LinearLayout
+                android:id="@+id/gestureHud"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:background="@drawable/bg_hud"
+                android:gravity="center"
+                android:minWidth="140dp"
+                android:orientation="vertical"
+                android:paddingHorizontal="20dp"
+                android:paddingVertical="12dp"
+                android:visibility="gone">
+
+                <TextView android:id="@+id/gestureHudTitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="00:00" android:textColor="#FFFFFF" android:textSize="22sp" android:textStyle="bold" />
+                <TextView android:id="@+id/gestureHudSub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="[+00:10]" android:textColor="#93C5FD" android:textSize="13sp" />
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btnUnlockFloat"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="bottom|start"
+                android:layout_margin="20dp"
+                android:background="@drawable/bg_pill_btn_active"
+                android:contentDescription="Unlock"
+                android:padding="10dp"
+                android:src="@drawable/ic_unlock"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/topControls"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top"
+                android:background="@drawable/bg_grad_top"
+                android:orientation="vertical"
+                android:paddingHorizontal="10dp"
+                android:paddingTop="10dp"
+                android:paddingBottom="12dp">
+
+                <LinearLayout android:layout_width="match_parent" android:layout_height="44dp" android:gravity="center_vertical" android:orientation="horizontal">
+                    <ImageButton android:id="@+id/btnBack" android:layout_width="40dp" android:layout_height="40dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="Back" android:src="@drawable/ic_back" />
+                    <TextView android:id="@+id/playerTitle" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginHorizontal="8dp" android:layout_weight="1" android:ellipsize="end" android:singleLine="true" android:text="Video" android:textColor="#FFFFFF" android:textSize="15sp" android:textStyle="bold" />
+                    <ImageButton android:id="@+id/btnPlayerCast" android:layout_width="40dp" android:layout_height="40dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="Cast" android:src="@drawable/ic_cast" />
+                    <ImageButton android:id="@+id/btnPlayerMuteTop" android:layout_width="40dp" android:layout_height="40dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="Mute" android:src="@drawable/ic_volume" />
+                    <ImageButton android:id="@+id/btnPlayerMore" android:layout_width="40dp" android:layout_height="40dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="More" android:src="@drawable/ic_more" />
+                </LinearLayout>
+
+                <HorizontalScrollView android:id="@+id/shortcutScroll" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:scrollbars="none">
+                    <LinearLayout android:id="@+id/shortcutRow" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="4dp" />
+                </HorizontalScrollView>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/centerControls"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:orientation="horizontal">
+                <ImageButton android:id="@+id/btnRew" android:layout_width="54dp" android:layout_height="54dp" android:background="@drawable/bg_pill_btn" android:contentDescription="Rewind" android:padding="12dp" android:src="@drawable/ic_rew" />
+                <ImageButton android:id="@+id/btnPlayPause" android:layout_width="70dp" android:layout_height="70dp" android:layout_marginHorizontal="26dp" android:background="@drawable/bg_pill_btn_active" android:contentDescription="Play Pause" android:padding="16dp" android:src="@drawable/ic_pause" />
+                <ImageButton android:id="@+id/btnFwd" android:layout_width="54dp" android:layout_height="54dp" android:background="@drawable/bg_pill_btn" android:contentDescription="Forward" android:padding="12dp" android:src="@drawable/ic_fwd" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/bottomControls"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:background="@drawable/bg_grad_bottom"
+                android:orientation="vertical"
+                android:paddingHorizontal="12dp"
+                android:paddingTop="14dp"
+                android:paddingBottom="10dp">
+
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+                    <TextView android:id="@+id/txtCurrentTime" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="00:00" android:textColor="#FFFFFF" android:textSize="12sp" />
+                    <SeekBar android:id="@+id/seekBar" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginHorizontal="8dp" android:layout_weight="1" android:max="1000" android:progressTint="#38BDF8" android:thumbTint="#38BDF8" />
+                    <TextView android:id="@+id/txtTotalTime" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="00:00" android:textColor="#CBD5E1" android:textSize="12sp" />
+                </LinearLayout>
+
+                <LinearLayout android:layout_width="match_parent" android:layout_height="42dp" android:layout_marginTop="4dp" android:gravity="center_vertical" android:orientation="horizontal">
+                    <ImageButton android:id="@+id/btnLock" android:layout_width="40dp" android:layout_height="40dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="Lock" android:src="@drawable/ic_lock" />
+                    <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+                    <TextView android:id="@+id/txtSpeedBadge" android:layout_width="wrap_content" android:layout_height="wrap_content" android:clickable="true" android:focusable="true" android:paddingHorizontal="10dp" android:paddingVertical="4dp" android:text="1.0x" android:textColor="#E2E8F0" android:textSize="13sp" android:textStyle="bold" />
+                    <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+                    <ImageButton android:id="@+id/btnAspect" android:layout_width="40dp" android:layout_height="40dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="Aspect Ratio" android:src="@drawable/ic_aspect" />
+                    <ImageButton android:id="@+id/btnRotateBottom" android:layout_width="40dp" android:layout_height="40dp" android:layout_marginStart="6dp" android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="Rotate" android:src="@drawable/ic_rotate" />
+                </LinearLayout>
+            </LinearLayout>
+        </FrameLayout>
+    </FrameLayout>
+
+    <ScrollView
+        android:id="@+id/navDrawer"
+        android:layout_width="290dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="start"
+        android:background="#0F172A">
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="14dp">
+
+            <LinearLayout android:id="@+id/drawerProfileBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/bg_card" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:padding="12dp">
+                <ImageView android:layout_width="44dp" android:layout_height="44dp" android:src="@drawable/ic_profile" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_weight="1" android:orientation="vertical">
+                    <TextView android:id="@+id/txtProfileName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Arjun" android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/txtProfileSub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="My TV Cast • Tap to edit" android:textColor="#94A3B8" android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:layout_marginTop="16dp" android:layout_marginBottom="6dp" android:text="CLOUD SERVICES" android:textColor="#64748B" android:textSize="11sp" android:textStyle="bold" />
+
+            <LinearLayout android:id="@+id/navGDrive" android:layout_width="match_parent" android:layout_height="46dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp">
+                <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_gdrive"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:text="Google Drive" android:textColor="#FFFFFF" android:textSize="14sp"/>
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/navTeraBox" android:layout_width="match_parent" android:layout_height="46dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp">
+                <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_terabox"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:text="TeraBox" android:textColor="#FFFFFF" android:textSize="14sp"/>
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/navOneDrive" android:layout_width="match_parent" android:layout_height="46dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp">
+                <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_onedrive"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:text="OneDrive" android:textColor="#FFFFFF" android:textSize="14sp"/>
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/navDropbox" android:layout_width="match_parent" android:layout_height="46dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp">
+                <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_dropbox"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:text="Dropbox" android:textColor="#FFFFFF" android:textSize="14sp"/>
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/navWebDav" android:layout_width="match_parent" android:layout_height="46dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp">
+                <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_webdav"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:text="WebDAV / pCloud" android:textColor="#FFFFFF" android:textSize="14sp"/>
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/navDirect" android:layout_width="match_parent" android:layout_height="46dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp">
+                <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_direct"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:text="Direct URL / IPTV" android:textColor="#FFFFFF" android:textSize="14sp"/>
+            </LinearLayout>
+
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginVertical="10dp" android:background="#1E293B" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:layout_marginBottom="6dp" android:text="LOCAL &amp; SMART TV" android:textColor="#64748B" android:textSize="11sp" android:textStyle="bold" />
+
+            <LinearLayout android:id="@+id/navPhoneFiles" android:layout_width="match_parent" android:layout_height="46dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp">
+                <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_folder"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:text="Phone Files" android:textColor="#FFFFFF" android:textSize="14sp"/>
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/navRecentMedia" android:layout_width="match_parent" android:layout_height="46dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp">
+                <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_history"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:text="Recent Media" android:textColor="#FFFFFF" android:textSize="14sp"/>
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/navCastDevice" android:layout_width="match_parent" android:layout_height="46dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp">
+                <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_tv"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:text="Select TV Device" android:textColor="#FFFFFF" android:textSize="14sp"/>
             </LinearLayout>
         </LinearLayout>
-    </FrameLayout>
-</FrameLayout>
+    </ScrollView>
+</androidx.drawerlayout.widget.DrawerLayout>

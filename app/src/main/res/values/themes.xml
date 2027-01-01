@@ -1,6 +1,8 @@
 <resources>
     <style name="Theme.MyTVCast" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">#3F51B5</item>
-        <item name="colorSecondary">#00BCD4</item>
+        <item name="colorPrimary">#3B82F6</item>
+        <item name="colorSecondary">#06B6D4</item>
+        <item name="android:statusBarColor">#0B1220</item>
+        <item name="android:navigationBarColor">#0B1220</item>
     </style>
 </resources>

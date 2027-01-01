@@ -1,132 +1,464 @@
 package com.arjun.mytvcast
 
 import android.app.AlertDialog
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.pm.ActivityInfo
+import android.graphics.Color
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
+import android.view.GestureDetector
+import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
+import android.view.WindowManager
 import android.widget.*
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.GravityCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.drawerlayout.widget.DrawerLayout
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.Executors
+import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
+
+    private data class CloudMeta(val type: String, val name: String, val sub: String, val hint: String, val iconRes: Int)
+    private data class ShortcutDef(val id: String, val label: String, val iconRes: Int)
+
+    private val clouds = listOf(
+        CloudMeta("GDRIVE", "Google Drive", "Public share link paste karein", "Google Drive link paste karein...", R.drawable.ic_gdrive),
+        CloudMeta("TERABOX", "TeraBox", "Share link + optional ndus cookie", "TeraBox share link paste karein...", R.drawable.ic_terabox),
+        CloudMeta("ONEDRIVE", "OneDrive", "OneDrive direct share link", "OneDrive link paste karein...", R.drawable.ic_onedrive),
+        CloudMeta("DROPBOX", "Dropbox", "Dropbox share link paste karein", "Dropbox link paste karein...", R.drawable.ic_dropbox),
+        CloudMeta("WEBDAV", "WebDAV / pCloud", "Direct WebDAV video URL", "WebDAV video URL paste karein...", R.drawable.ic_webdav),
+        CloudMeta("DIRECT", "Direct URL / IPTV", "MP4 / MKV / M3U8 stream link", "Direct video URL paste karein...", R.drawable.ic_direct)
+    )
+
+    private val allShortcuts = listOf(
+        ShortcutDef("rotate", "Rotate", R.drawable.ic_rotate),
+        ShortcutDef("speed", "Speed", R.drawable.ic_speed),
+        ShortcutDef("loop", "Loop", R.drawable.ic_loop),
+        ShortcutDef("mute", "Mute", R.drawable.ic_mute),
+        ShortcutDef("night", "Night Mode", R.drawable.ic_night),
+        ShortcutDef("timer", "Sleep Timer", R.drawable.ic_timer),
+        ShortcutDef("mirror", "Mirror", R.drawable.ic_mirror),
+        ShortcutDef("flip_v", "V-Flip", R.drawable.ic_flip_v),
+        ShortcutDef("ab", "A-B Repeat", R.drawable.ic_ab_repeat),
+        ShortcutDef("bg_play", "Bg Play", R.drawable.ic_bg_play)
+    )
 
     private val bg = Executors.newCachedThreadPool()
     private val proxyServer = LocalProxyServer(8999)
     private val handler = Handler(Looper.getMainLooper())
+    private val prefs by lazy { getSharedPreferences("mytvcast_prefs", Context.MODE_PRIVATE) }
+
     private var exoPlayer: ExoPlayer? = null
     private var selectedSource = "GDRIVE"
-    private var isTouchLocked = false
-    private var currentResizeIndex = 0
+    private var connectedTv: DlnaCaster.TvDevice? = null
     private var tvStreamUrl: String? = null
     private var currentTitle = "Video"
+    private var currentResizeIndex = 0
     private var isSeeking = false
 
+    private var isTouchLocked = false
+    private var shortcutsExpanded = false
+    private var isLooping = false
+    private var isMuted = false
+    private var isNightMode = false
+    private var isMirrored = false
+    private var isVertFlipped = false
+    private var isBackgroundPlay = false
+    private var speedIndex = 2
+    private val speeds = floatArrayOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+    private var sleepTimerMin = 0
+    private var abPointA: Long? = null
+    private var abPointB: Long? = null
+    private var enabledShortcuts = linkedSetOf<String>()
+
+    private lateinit var drawerLayout: DrawerLayout
     private lateinit var homeContainer: View
     private lateinit var playerContainer: View
     private lateinit var playerView: PlayerView
+    private lateinit var nightModeOverlay: View
+    private lateinit var playerTouchLayer: View
+    private lateinit var gestureHud: View
+    private lateinit var gestureHudTitle: TextView
+    private lateinit var gestureHudSub: TextView
+    private lateinit var btnUnlockFloat: ImageButton
     private lateinit var topControls: View
     private lateinit var centerControls: View
     private lateinit var bottomControls: View
+    private lateinit var shortcutRow: LinearLayout
+
     private lateinit var statusText: TextView
+    private lateinit var tvConnectedBadge: TextView
+    private lateinit var btnHomeCast: ImageButton
+    private lateinit var btnPlayerCast: ImageButton
+    private lateinit var btnPlayerMuteTop: ImageButton
+    private lateinit var activeCloudIcon: ImageView
+    private lateinit var activeCloudTitle: TextView
+    private lateinit var activeCloudSub: TextView
     private lateinit var urlInput: EditText
     private lateinit var cookieInput: EditText
+    private lateinit var recentListContainer: LinearLayout
+    private lateinit var txtProfileName: TextView
+    private lateinit var txtProfileSub: TextView
+
     private lateinit var playerTitle: TextView
-    private lateinit var btnPlayPause: Button
+    private lateinit var btnPlayPause: ImageButton
     private lateinit var seekBar: SeekBar
+    private lateinit var txtCurrentTime: TextView
+    private lateinit var txtTotalTime: TextView
+    private lateinit var txtSpeedBadge: TextView
 
     private val pickLocalVideo = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        uri?.let { tvStreamUrl = null; openExoPlayer(it.toString(), "Phone Gallery Video") }
+        uri?.let {
+            val title = getFileNameFromUri(it)
+            proxyServer.targetUrl = null
+            proxyServer.localUri = it
+            proxyServer.contentResolver = applicationContext.contentResolver
+            proxyServer.start()
+            tvStreamUrl = proxyServer.getTvUrl()
+            currentTitle = title
+            statusText.text = "Phone file ready: $title"
+            openExoPlayer(it.toString(), title)
+        }
     }
 
     private val tickSeek = object : Runnable {
         override fun run() {
             val p = exoPlayer
-            if (p != null && !isSeeking && p.duration > 0) {
-                seekBar.progress = ((p.currentPosition * 1000L) / p.duration).toInt().coerceIn(0, 1000)
+            if (p != null) {
+                val dur = p.duration
+                val pos = p.currentPosition
+                if (abPointA != null && abPointB != null && pos >= abPointB!!) p.seekTo(abPointA!!)
+                if (!isSeeking && dur > 0) {
+                    seekBar.progress = ((pos * 1000L) / dur).toInt().coerceIn(0, 1000)
+                    txtCurrentTime.text = formatTime(pos)
+                    txtTotalTime.text = formatTime(dur)
+                }
             }
-            handler.postDelayed(this, 500)
+            handler.postDelayed(this, 350)
         }
+    }
+
+    private val hideControlsRun = Runnable {
+        if (playerContainer.visibility == View.VISIBLE) {
+            setControlsVisible(false)
+            if (shortcutsExpanded) {
+                shortcutsExpanded = false
+                renderShortcutBar()
+            }
+        }
+    }
+
+    private val collapseShortcutsRun = Runnable {
+        if (shortcutsExpanded) {
+            shortcutsExpanded = false
+            renderShortcutBar()
+        }
+    }
+
+    private val hideHudRun = Runnable { gestureHud.visibility = View.GONE }
+    private val hideUnlockRun = Runnable { btnUnlockFloat.visibility = View.GONE }
+    private val sleepTimerRun = Runnable {
+        sleepTimerMin = 0
+        exoPlayer?.pause()
+        btnPlayPause.setImageResource(R.drawable.ic_play)
+        renderShortcutBar()
+        toast("Sleep timer khatam: Video paused")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        bindViews()
+        loadProfile()
+        loadEnabledShortcuts()
+        setupHomeClicks()
+        setupDrawerClicks()
+        setupPlayerClicks()
+        setupPlayerGestures()
+        selectSource("GDRIVE")
+        renderRecentHistory()
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    drawerLayout.isDrawerOpen(GravityCompat.START) -> drawerLayout.closeDrawer(GravityCompat.START)
+                    playerContainer.visibility == View.VISIBLE -> closePlayer()
+                    else -> finish()
+                }
+            }
+        })
+    }
+
+    private fun bindViews() {
+        drawerLayout = findViewById(R.id.drawerLayout)
         homeContainer = findViewById(R.id.homeContainer)
         playerContainer = findViewById(R.id.playerContainer)
         playerView = findViewById(R.id.playerView)
+        nightModeOverlay = findViewById(R.id.nightModeOverlay)
+        playerTouchLayer = findViewById(R.id.playerTouchLayer)
+        gestureHud = findViewById(R.id.gestureHud)
+        gestureHudTitle = findViewById(R.id.gestureHudTitle)
+        gestureHudSub = findViewById(R.id.gestureHudSub)
+        btnUnlockFloat = findViewById(R.id.btnUnlockFloat)
         topControls = findViewById(R.id.topControls)
         centerControls = findViewById(R.id.centerControls)
         bottomControls = findViewById(R.id.bottomControls)
+        shortcutRow = findViewById(R.id.shortcutRow)
+
         statusText = findViewById(R.id.statusText)
+        tvConnectedBadge = findViewById(R.id.tvConnectedBadge)
+        btnHomeCast = findViewById(R.id.btnHomeCast)
+        btnPlayerCast = findViewById(R.id.btnPlayerCast)
+        btnPlayerMuteTop = findViewById(R.id.btnPlayerMuteTop)
+        activeCloudIcon = findViewById(R.id.activeCloudIcon)
+        activeCloudTitle = findViewById(R.id.activeCloudTitle)
+        activeCloudSub = findViewById(R.id.activeCloudSub)
         urlInput = findViewById(R.id.urlInput)
         cookieInput = findViewById(R.id.cookieInput)
+        recentListContainer = findViewById(R.id.recentListContainer)
+        txtProfileName = findViewById(R.id.txtProfileName)
+        txtProfileSub = findViewById(R.id.txtProfileSub)
+
         playerTitle = findViewById(R.id.playerTitle)
         btnPlayPause = findViewById(R.id.btnPlayPause)
         seekBar = findViewById(R.id.seekBar)
+        txtCurrentTime = findViewById(R.id.txtCurrentTime)
+        txtTotalTime = findViewById(R.id.txtTotalTime)
+        txtSpeedBadge = findViewById(R.id.txtSpeedBadge)
+    }
 
-        findViewById<Button>(R.id.btnGDrive).setOnClickListener { selectSource("GDRIVE", "Google Drive link paste karein") }
-        findViewById<Button>(R.id.btnTeraBox).setOnClickListener { selectSource("TERABOX", "TeraBox share link paste karein") }
-        findViewById<Button>(R.id.btnDropbox).setOnClickListener { selectSource("DROPBOX", "Dropbox share link paste karein") }
-        findViewById<Button>(R.id.btnOneDrive).setOnClickListener { selectSource("ONEDRIVE", "OneDrive share link paste karein") }
-        findViewById<Button>(R.id.btnWebDav).setOnClickListener { selectSource("WEBDAV", "WebDAV video URL paste karein") }
-        findViewById<Button>(R.id.btnDirectUrl).setOnClickListener { selectSource("DIRECT", "MP4 / MKV / M3U8 link paste karein") }
-        findViewById<Button>(R.id.btnLocalGallery).setOnClickListener { pickLocalVideo.launch("video/*") }
+    private fun setupHomeClicks() {
+        findViewById<ImageButton>(R.id.btnDrawerMenu).setOnClickListener { drawerLayout.openDrawer(GravityCompat.START) }
+        btnHomeCast.setOnClickListener { showTvPickerDialog(castCurrentAfterConnect = false) }
+        findViewById<ImageButton>(R.id.btnPasteUrl).setOnClickListener { pasteFromClipboard() }
         findViewById<Button>(R.id.btnPlayNow).setOnClickListener { resolveAndPlay(false) }
         findViewById<Button>(R.id.btnCastDirect).setOnClickListener { resolveAndPlay(true) }
 
-        findViewById<Button>(R.id.btnBack).setOnClickListener { closePlayer() }
-        findViewById<Button>(R.id.btnCastOverlay).setOnClickListener { handoffToTv() }
-        findViewById<Button>(R.id.btnRew).setOnClickListener { exoPlayer?.let { it.seekTo((it.currentPosition - 10000L).coerceAtLeast(0L)) } }
-        findViewById<Button>(R.id.btnFwd).setOnClickListener { exoPlayer?.let { it.seekTo(it.currentPosition + 10000L) } }
-        btnPlayPause.setOnClickListener {
-            exoPlayer?.let {
-                if (it.isPlaying) { it.pause(); btnPlayPause.text = "▶" }
-                else { it.play(); btnPlayPause.text = "❚❚" }
-            }
+        findViewById<View>(R.id.tileGDrive).setOnClickListener { selectSource("GDRIVE") }
+        findViewById<View>(R.id.tileTeraBox).setOnClickListener { selectSource("TERABOX") }
+        findViewById<View>(R.id.tileOneDrive).setOnClickListener { selectSource("ONEDRIVE") }
+        findViewById<View>(R.id.tileDropbox).setOnClickListener { selectSource("DROPBOX") }
+        findViewById<View>(R.id.tileWebDav).setOnClickListener { selectSource("WEBDAV") }
+        findViewById<View>(R.id.tileDirect).setOnClickListener { selectSource("DIRECT") }
+        findViewById<View>(R.id.tileLocalFiles).setOnClickListener { pickLocalVideo.launch("video/*") }
+        findViewById<View>(R.id.tileScanTv).setOnClickListener { showTvPickerDialog(castCurrentAfterConnect = false) }
+        findViewById<View>(R.id.tileRecent).setOnClickListener { toast("Neeche Recent Media list dekhein"); renderRecentHistory() }
+        findViewById<View>(R.id.btnClearHistory).setOnClickListener {
+            prefs.edit().remove("recent_media").apply()
+            renderRecentHistory()
+            toast("Recent history clear ho gayi")
         }
-        findViewById<Button>(R.id.btnAspect).setOnClickListener { toggleAspectRatio(it as Button) }
-        findViewById<Button>(R.id.btnRotate).setOnClickListener {
-            requestedOrientation = if (requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)
-                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+    }
+
+    private fun setupDrawerClicks() {
+        findViewById<View>(R.id.drawerProfileBox).setOnClickListener { editProfileDialog() }
+        fun bindNav(id: Int, type: String) {
+            findViewById<View>(id).setOnClickListener { selectSource(type); drawerLayout.closeDrawer(GravityCompat.START) }
         }
-        findViewById<Button>(R.id.btnLock).setOnClickListener {
-            isTouchLocked = !isTouchLocked; (it as Button).text = if (isTouchLocked) "Unlock" else "Lock"
-            toast(if (isTouchLocked) "Touch Locked" else "Touch Unlocked")
+        bindNav(R.id.navGDrive, "GDRIVE")
+        bindNav(R.id.navTeraBox, "TERABOX")
+        bindNav(R.id.navOneDrive, "ONEDRIVE")
+        bindNav(R.id.navDropbox, "DROPBOX")
+        bindNav(R.id.navWebDav, "WEBDAV")
+        bindNav(R.id.navDirect, "DIRECT")
+
+        findViewById<View>(R.id.navPhoneFiles).setOnClickListener { drawerLayout.closeDrawer(GravityCompat.START); pickLocalVideo.launch("video/*") }
+        findViewById<View>(R.id.navRecentMedia).setOnClickListener { drawerLayout.closeDrawer(GravityCompat.START); renderRecentHistory(); toast("Recent Media refreshed") }
+        findViewById<View>(R.id.navCastDevice).setOnClickListener { drawerLayout.closeDrawer(GravityCompat.START); showTvPickerDialog(castCurrentAfterConnect = false) }
+    }
+
+    private fun setupPlayerClicks() {
+        findViewById<ImageButton>(R.id.btnBack).setOnClickListener { closePlayer() }
+        btnPlayerCast.setOnClickListener { handoffToTv() }
+        btnPlayerMuteTop.setOnClickListener { toggleMute(); scheduleHideControls() }
+        findViewById<ImageButton>(R.id.btnPlayerMore).setOnClickListener { showPlayerMoreMenu() }
+        findViewById<ImageButton>(R.id.btnRew).setOnClickListener { seekBy(-10000L); scheduleHideControls() }
+        findViewById<ImageButton>(R.id.btnFwd).setOnClickListener { seekBy(10000L); scheduleHideControls() }
+        btnPlayPause.setOnClickListener { togglePlayPause(); scheduleHideControls() }
+
+        findViewById<ImageButton>(R.id.btnLock).setOnClickListener {
+            isTouchLocked = true
+            setControlsVisible(false)
+            btnUnlockFloat.visibility = View.VISIBLE
+            handler.removeCallbacks(hideUnlockRun)
+            handler.postDelayed(hideUnlockRun, 2500)
+            toast("Touch Locked")
         }
+        btnUnlockFloat.setOnClickListener {
+            isTouchLocked = false
+            btnUnlockFloat.visibility = View.GONE
+            setControlsVisible(true)
+            scheduleHideControls()
+            toast("Touch Unlocked")
+        }
+        txtSpeedBadge.setOnClickListener { cycleSpeed(); scheduleHideControls() }
+        findViewById<ImageButton>(R.id.btnAspect).setOnClickListener { toggleAspectRatio(); scheduleHideControls() }
+        findViewById<ImageButton>(R.id.btnRotateBottom).setOnClickListener { toggleRotate(); scheduleHideControls() }
+
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {}
-            override fun onStartTrackingTouch(sb: SeekBar?) { isSeeking = true }
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    val dur = exoPlayer?.duration ?: 0L
+                    if (dur > 0) txtCurrentTime.text = formatTime((dur * progress) / 1000L)
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) { isSeeking = true; handler.removeCallbacks(hideControlsRun) }
             override fun onStopTrackingTouch(sb: SeekBar?) {
                 exoPlayer?.let { if (it.duration > 0) it.seekTo((it.duration * (sb?.progress ?: 0)) / 1000L) }
                 isSeeking = false
+                scheduleHideControls()
             }
         })
-        playerView.setOnClickListener { if (!isTouchLocked) toggleControls() }
     }
 
-    private fun selectSource(type: String, hint: String) {
-        selectedSource = type; urlInput.hint = hint
+    private fun setupPlayerGestures() {
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        var downX = 0f
+        var downY = 0f
+        var gestureMode = 0
+        var startPos = 0L
+        var pendingSeek = -1L
+        var startBright = 0.5f
+        var startVol = 0
+
+        val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (isTouchLocked) {
+                    btnUnlockFloat.visibility = View.VISIBLE
+                    handler.removeCallbacks(hideUnlockRun)
+                    handler.postDelayed(hideUnlockRun, 2500)
+                } else {
+                    toggleControls()
+                }
+                return true
+            }
+
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (isTouchLocked) return true
+                val w = playerTouchLayer.width.coerceAtLeast(1)
+                when {
+                    e.x < w * 0.35f -> seekBy(-10000L)
+                    e.x > w * 0.65f -> seekBy(10000L)
+                    else -> togglePlayPause()
+                }
+                return true
+            }
+        })
+
+        playerTouchLayer.setOnTouchListener { v, ev ->
+            detector.onTouchEvent(ev)
+            if (isTouchLocked) return@setOnTouchListener true
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = ev.x; downY = ev.y
+                    gestureMode = 0; pendingSeek = -1L
+                    startPos = exoPlayer?.currentPosition ?: 0L
+                    val curB = window.attributes.screenBrightness
+                    startBright = if (curB < 0f) 0.5f else curB
+                    startVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = ev.x - downX
+                    val dy = downY - ev.y
+                    if (gestureMode == 0 && (abs(dx) > 28f || abs(dy) > 28f)) {
+                        gestureMode = when {
+                            abs(dx) > abs(dy) -> 1
+                            downX < v.width / 2f -> 2
+                            else -> 3
+                        }
+                    }
+                    when (gestureMode) {
+                        1 -> {
+                            val dur = exoPlayer?.duration ?: 0L
+                            if (dur > 0) {
+                                val deltaMs = ((dx / v.width.coerceAtLeast(1)) * 90000f).toLong()
+                                pendingSeek = (startPos + deltaMs).coerceIn(0L, dur)
+                                val sign = if (deltaMs >= 0) "+" else "-"
+                                showHud(formatTime(pendingSeek), "[$sign${formatTime(abs(deltaMs))}]")
+                            }
+                        }
+                        2 -> {
+                            val lp = window.attributes
+                            val nb = (startBright + dy / v.height.coerceAtLeast(1)).coerceIn(0.05f, 1.0f)
+                            lp.screenBrightness = nb
+                            window.attributes = lp
+                            showHud("Brightness", "${(nb * 100).toInt()}%")
+                        }
+                        3 -> {
+                            val maxV = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                            val deltaV = ((dy / v.height.coerceAtLeast(1)) * maxV * 1.4f).toInt()
+                            val nv = (startVol + deltaV).coerceIn(0, maxV)
+                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nv, 0)
+                            showHud("Volume", "${(nv * 100) / maxV}%")
+                        }
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (gestureMode == 1 && pendingSeek >= 0L) exoPlayer?.seekTo(pendingSeek)
+                    gestureMode = 0
+                }
+            }
+            true
+        }
+    }
+
+    private fun selectSource(type: String) {
+        selectedSource = type
+        val meta = clouds.firstOrNull { it.type == type } ?: clouds.first()
+        activeCloudIcon.setImageResource(meta.iconRes)
+        activeCloudTitle.text = meta.name
+        activeCloudSub.text = meta.sub
+        urlInput.hint = meta.hint
         cookieInput.visibility = if (type == "TERABOX") View.VISIBLE else View.GONE
-        statusText.text = "Selected: $type"
+        statusText.text = "Selected: ${meta.name}"
+
+        val navMap = mapOf(
+            "GDRIVE" to R.id.navGDrive, "TERABOX" to R.id.navTeraBox,
+            "ONEDRIVE" to R.id.navOneDrive, "DROPBOX" to R.id.navDropbox,
+            "WEBDAV" to R.id.navWebDav, "DIRECT" to R.id.navDirect
+        )
+        navMap.forEach { (k, vid) ->
+            findViewById<View>(vid).setBackgroundResource(if (k == type) R.drawable.bg_drawer_active else 0)
+        }
+    }
+
+    private fun pasteFromClipboard() {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val txt = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()?.trim()
+        if (!txt.isNullOrBlank()) { urlInput.setText(txt); toast("Link paste ho gaya") }
+        else toast("Clipboard khali hai")
     }
 
     private fun resolveAndPlay(castOnly: Boolean) {
         val raw = urlInput.text.toString().trim()
-        if (raw.isEmpty()) { toast("Pehle link paste karein!"); return }
+        if (raw.isEmpty()) { toast("Pehle video link paste karein!"); return }
         val cookie = cookieInput.text.toString().trim()
         statusText.text = "Link resolve ho raha hai..."
         bg.execute {
             try {
                 val res = CloudResolver.resolve(raw, selectedSource, cookie)
+                proxyServer.localUri = null
                 proxyServer.targetUrl = res.streamUrl
                 proxyServer.targetCookie = res.cookie
                 proxyServer.targetUserAgent = res.userAgent
@@ -134,13 +466,17 @@ class MainActivity : AppCompatActivity() {
                 tvStreamUrl = proxyServer.getTvUrl()
                 currentTitle = res.title
                 runOnUiThread {
+                    saveRecentItem(res.title, raw, selectedSource, cookie)
                     statusText.text = "Ready: ${res.title}"
                     if (castOnly) handoffToTv() else openExoPlayer(phoneUrl, res.title)
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    statusText.text = "Error: ${e.message}"
-                    toast(e.message ?: "Resolve failed")
+                    val err = e.message ?: "Resolve failed"
+                    statusText.text = "Error: $err"
+                    if (!isFinishing && !isDestroyed) {
+                        AlertDialog.Builder(this).setTitle("Link Error").setMessage(err).setPositiveButton("OK", null).show()
+                    }
                 }
             }
         }
@@ -149,75 +485,610 @@ class MainActivity : AppCompatActivity() {
     private fun openExoPlayer(url: String, title: String) {
         homeContainer.visibility = View.GONE
         playerContainer.visibility = View.VISIBLE
+        drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setFullscreen(true)
+
         playerTitle.text = title
+        isTouchLocked = false
+        shortcutsExpanded = false
+        abPointA = null; abPointB = null
+        btnUnlockFloat.visibility = View.GONE
+        updateCastIcons()
+        renderShortcutBar()
+
         exoPlayer?.release()
         exoPlayer = ExoPlayer.Builder(this).build().also {
-            playerView.player = it; it.setMediaItem(MediaItem.fromUri(url))
-            it.prepare(); it.play()
+            playerView.player = it
+            it.setMediaItem(MediaItem.fromUri(url))
+            it.repeatMode = if (isLooping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            it.volume = if (isMuted) 0f else 1f
+            it.setPlaybackSpeed(speeds[speedIndex])
+            it.addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(state: Int) {
+                    when (state) {
+                        Player.STATE_BUFFERING -> playerTitle.text = "Loading... $title"
+                        Player.STATE_READY -> playerTitle.text = title
+                        Player.STATE_ENDED -> { btnPlayPause.setImageResource(R.drawable.ic_play); setControlsVisible(true) }
+                    }
+                }
+                override fun onPlayerError(error: PlaybackException) {
+                    val detail = error.cause?.message ?: error.message ?: "Unknown"
+                    val msg = "Player Error (${error.errorCodeName}): $detail"
+                    statusText.text = msg
+                    playerTitle.text = "Error: ${error.errorCodeName}"
+                    btnPlayPause.setImageResource(R.drawable.ic_play)
+                    handler.removeCallbacks(hideControlsRun)
+                    setControlsVisible(true)
+                    if (!isFinishing && !isDestroyed) {
+                        AlertDialog.Builder(this@MainActivity).setTitle("Video Error").setMessage(msg).setPositiveButton("OK", null).show()
+                    }
+                }
+            })
+            it.prepare()
+            it.play()
         }
-        btnPlayPause.text = "❚❚"
-        handler.removeCallbacks(tickSeek); handler.post(tickSeek)
+        btnPlayPause.setImageResource(R.drawable.ic_pause)
+        setControlsVisible(true)
+        handler.removeCallbacks(tickSeek)
+        handler.post(tickSeek)
         scheduleHideControls()
     }
 
-    private fun handoffToTv() {
-        val posSec = (exoPlayer?.currentPosition ?: 0L) / 1000L
-        exoPlayer?.pause(); btnPlayPause.text = "▶"
-        val url = tvStreamUrl ?: run { toast("Pehle online link load karein."); return }
-        toast("Samsung TV khoj rahe hain...")
-        bg.execute {
-            val devices = DlnaCaster.discoverTvDevices()
-            runOnUiThread {
-                if (devices.isEmpty()) { toast("Koi DLNA TV nahi mila. Ek hi Wi-Fi par rakhein."); return@runOnUiThread }
-                val names = devices.map { it.name }.toTypedArray()
-                AlertDialog.Builder(this).setTitle("TV Chunein (${posSec}s)")
-                    .setItems(names) { _, i ->
-                        bg.execute {
-                            val ok = DlnaCaster.castAndPlay(devices[i], url, currentTitle, posSec)
-                            runOnUiThread { toast(if (ok) "TV par cast ho gaya!" else "Cast failed.") }
-                        }
-                    }.show()
+    private fun renderShortcutBar() {
+        shortcutRow.removeAllViews()
+        val activeList = allShortcuts.filter { enabledShortcuts.contains(it.id) }
+        val visibleItems = if (shortcutsExpanded) activeList else activeList.take(5)
+        visibleItems.forEach { sc ->
+            shortcutRow.addView(buildShortcutView(sc.id, sc.label, sc.iconRes, isShortcutActive(sc.id), showLabel = shortcutsExpanded))
+        }
+        if (shortcutsExpanded) {
+            shortcutRow.addView(buildShortcutView("customise", "Customise", R.drawable.ic_tune, false, showLabel = true))
+            shortcutRow.addView(buildShortcutView("toggle_expand", "Less", R.drawable.ic_arrow_left, false, showLabel = true))
+        } else {
+            shortcutRow.addView(buildShortcutView("toggle_expand", "", R.drawable.ic_arrow_right, false, showLabel = false))
+        }
+    }
+
+    private fun buildShortcutView(id: String, label: String, iconRes: Int, active: Boolean, showLabel: Boolean): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(10) }
+        }
+        val btn = ImageButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            setBackgroundResource(if (active) R.drawable.bg_pill_btn_active else R.drawable.bg_pill_btn)
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageResource(iconRes)
+            setOnClickListener { handleShortcutClick(id) }
+        }
+        box.addView(btn)
+        if (showLabel && label.isNotEmpty()) {
+            val tv = TextView(this).apply {
+                text = label; textSize = 10f
+                setTextColor(if (active) Color.parseColor("#93C5FD") else Color.WHITE)
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) }
+            }
+            box.addView(tv)
+        }
+        return box
+    }
+
+    private fun isShortcutActive(id: String): Boolean = when (id) {
+        "speed" -> speeds[speedIndex] != 1.0f
+        "loop" -> isLooping
+        "mute" -> isMuted
+        "night" -> isNightMode
+        "timer" -> sleepTimerMin > 0
+        "mirror" -> isMirrored
+        "flip_v" -> isVertFlipped
+        "ab" -> abPointA != null
+        "bg_play" -> isBackgroundPlay
+        else -> false
+    }
+
+    private fun handleShortcutClick(id: String) {
+        scheduleHideControls()
+        if (shortcutsExpanded && id != "toggle_expand") scheduleAutoCollapseShortcuts()
+        when (id) {
+            "toggle_expand" -> {
+                shortcutsExpanded = !shortcutsExpanded
+                renderShortcutBar()
+                if (shortcutsExpanded) scheduleAutoCollapseShortcuts() else handler.removeCallbacks(collapseShortcutsRun)
+                return
+            }
+            "rotate" -> toggleRotate()
+            "speed" -> cycleSpeed()
+            "loop" -> {
+                isLooping = !isLooping
+                exoPlayer?.repeatMode = if (isLooping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                showHud("Loop", if (isLooping) "ON" else "OFF")
+            }
+            "mute" -> toggleMute()
+            "night" -> {
+                isNightMode = !isNightMode
+                nightModeOverlay.visibility = if (isNightMode) View.VISIBLE else View.GONE
+                showHud("Night Mode", if (isNightMode) "ON" else "OFF")
+            }
+            "timer" -> showSleepTimerDialog()
+            "mirror" -> {
+                isMirrored = !isMirrored
+                playerView.videoSurfaceView?.scaleX = if (isMirrored) -1f else 1f
+                showHud("Mirror Mode", if (isMirrored) "ON" else "OFF")
+            }
+            "flip_v" -> {
+                isVertFlipped = !isVertFlipped
+                playerView.videoSurfaceView?.scaleY = if (isVertFlipped) -1f else 1f
+                showHud("Vertical Flip", if (isVertFlipped) "ON" else "OFF")
+            }
+            "ab" -> handleAbRepeat()
+            "bg_play" -> {
+                isBackgroundPlay = !isBackgroundPlay
+                showHud("Background Play", if (isBackgroundPlay) "ON" else "OFF")
+            }
+            "customise" -> showCustomiseShortcutsDialog()
+        }
+        renderShortcutBar()
+    }
+
+    private fun scheduleAutoCollapseShortcuts() {
+        handler.removeCallbacks(collapseShortcutsRun)
+        handler.postDelayed(collapseShortcutsRun, 4500)
+    }
+
+    private fun showPlayerMoreMenu() {
+        handler.removeCallbacks(hideControlsRun)
+        val items = arrayOf(
+            "Aspect Ratio",
+            "Playback Speed (${speeds[speedIndex]}x)",
+            "Sleep Timer (${if (sleepTimerMin > 0) "${sleepTimerMin}m" else "Off"})",
+            "Night Mode (${if (isNightMode) "ON" else "OFF"})",
+            "Background Play (${if (isBackgroundPlay) "ON" else "OFF"})",
+            "Customise Shortcuts",
+            "Cast to Smart TV"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Player Controls")
+            .setItems(items) { _, i ->
+                when (i) {
+                    0 -> toggleAspectRatio()
+                    1 -> cycleSpeed()
+                    2 -> showSleepTimerDialog()
+                    3 -> handleShortcutClick("night")
+                    4 -> handleShortcutClick("bg_play")
+                    5 -> showCustomiseShortcutsDialog()
+                    6 -> handoffToTv()
+                }
+                scheduleHideControls()
+            }
+            .setOnCancelListener { scheduleHideControls() }
+            .show()
+    }
+
+    private fun showCustomiseShortcutsDialog() {
+        val labels = allShortcuts.map { it.label }.toTypedArray()
+        val checked = BooleanArray(allShortcuts.size) { enabledShortcuts.contains(allShortcuts[it].id) }
+        AlertDialog.Builder(this)
+            .setTitle("Customise Shortcuts")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
+            .setPositiveButton("Save") { _, _ ->
+                enabledShortcuts.clear()
+                allShortcuts.forEachIndexed { idx, sc -> if (checked[idx]) enabledShortcuts.add(sc.id) }
+                if (enabledShortcuts.isEmpty()) enabledShortcuts.add("rotate")
+                prefs.edit().putStringSet("enabled_shortcuts", HashSet(enabledShortcuts)).apply()
+                renderShortcutBar()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showSleepTimerDialog() {
+        val options = arrayOf("Off", "15 Minutes", "30 Minutes", "60 Minutes")
+        val mins = intArrayOf(0, 15, 30, 60)
+        AlertDialog.Builder(this)
+            .setTitle("Sleep Timer")
+            .setItems(options) { _, i ->
+                sleepTimerMin = mins[i]
+                handler.removeCallbacks(sleepTimerRun)
+                if (sleepTimerMin > 0) {
+                    handler.postDelayed(sleepTimerRun, sleepTimerMin * 60_000L)
+                    showHud("Sleep Timer", "$sleepTimerMin min")
+                } else {
+                    showHud("Sleep Timer", "OFF")
+                }
+                renderShortcutBar()
+            }.show()
+    }
+
+    private fun handleAbRepeat() {
+        val pos = exoPlayer?.currentPosition ?: 0L
+        when {
+            abPointA == null -> {
+                abPointA = pos; abPointB = null
+                showHud("A-B Repeat", "Point A: ${formatTime(pos)}")
+            }
+            abPointB == null -> {
+                if (pos > abPointA!! + 1000L) {
+                    abPointB = pos
+                    showHud("A-B Repeat", "${formatTime(abPointA!!)} → ${formatTime(pos)}")
+                } else {
+                    toast("Point B, Point A ke baad set karein")
+                }
+            }
+            else -> {
+                abPointA = null; abPointB = null
+                showHud("A-B Repeat", "Cleared")
             }
         }
     }
 
-    private fun toggleAspectRatio(btn: Button) {
-        val modes = listOf(
-            AspectRatioFrameLayout.RESIZE_MODE_FIT to "Fit",
-            AspectRatioFrameLayout.RESIZE_MODE_FILL to "Stretch",
-            AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "Crop"
-        )
-        currentResizeIndex = (currentResizeIndex + 1) % modes.size
-        playerView.resizeMode = modes[currentResizeIndex].first; btn.text = modes[currentResizeIndex].second
+    private fun showTvPickerDialog(castCurrentAfterConnect: Boolean) {
+        val wrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(6))
+        }
+        val scanRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val pb = ProgressBar(this).apply { layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)) }
+        val scanLabel = TextView(this).apply {
+            text = "Scanning for DLNA Smart TVs..."
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setPadding(dp(10), 0, 0, 0)
+        }
+        scanRow.addView(pb); scanRow.addView(scanLabel)
+        wrap.addView(scanRow)
+
+        val listBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(12), 0, 0)
+        }
+        wrap.addView(listBox)
+
+        val builder = AlertDialog.Builder(this)
+            .setTitle("Select a device to cast to")
+            .setView(wrap)
+            .setNegativeButton("Close", null)
+            .setNeutralButton("Rescan", null)
+        if (connectedTv != null) {
+            builder.setPositiveButton("Disconnect") { _, _ ->
+                connectedTv = null
+                updateCastIcons()
+                toast("TV disconnected")
+            }
+        }
+        val dialog = builder.create()
+        dialog.show()
+
+        fun startScan() {
+            pb.visibility = View.VISIBLE
+            scanLabel.text = "Scanning Wi-Fi for Samsung / DLNA TV..."
+            listBox.removeAllViews()
+            bg.execute {
+                val devices = DlnaCaster.discoverTvDevices()
+                runOnUiThread {
+                    if (!dialog.isShowing) return@runOnUiThread
+                    pb.visibility = View.GONE
+                    if (devices.isEmpty()) {
+                        scanLabel.text = "Koi Smart TV nahi mila. Phone aur TV ek hi Wi-Fi par rakhein."
+                    } else {
+                        scanLabel.text = "${devices.size} device mila — connect karne ke liye tap karein:"
+                        devices.forEach { dev ->
+                            val row = LinearLayout(this).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                setBackgroundResource(R.drawable.bg_card)
+                                setPadding(dp(12), dp(12), dp(12), dp(12))
+                                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                                    bottomMargin = dp(8)
+                                }
+                                setOnClickListener {
+                                    connectedTv = dev
+                                    updateCastIcons()
+                                    dialog.dismiss()
+                                    toast("Connected: ${dev.name}")
+                                    if (castCurrentAfterConnect) castToDevice(dev)
+                                }
+                            }
+                            val iv = ImageView(this).apply {
+                                layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
+                                setImageResource(R.drawable.ic_tv)
+                            }
+                            val tv = TextView(this).apply {
+                                text = dev.name + if (connectedTv?.controlUrl == dev.controlUrl) "  (Connected)" else ""
+                                setTextColor(Color.WHITE)
+                                textSize = 14f
+                                setPadding(dp(12), 0, 0, 0)
+                            }
+                            row.addView(iv); row.addView(tv)
+                            listBox.addView(row)
+                        }
+                    }
+                }
+            }
+        }
+
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener { startScan() }
+        startScan()
     }
 
-    private val hideRun = Runnable {
-        if (!isTouchLocked && playerContainer.visibility == View.VISIBLE) {
-            topControls.visibility = View.GONE; centerControls.visibility = View.GONE; bottomControls.visibility = View.GONE
+    private fun handoffToTv() {
+        if (tvStreamUrl == null) { toast("Pehle koi video ya link load karein"); return }
+        val dev = connectedTv
+        if (dev != null) castToDevice(dev) else showTvPickerDialog(castCurrentAfterConnect = true)
+    }
+
+    private fun castToDevice(dev: DlnaCaster.TvDevice) {
+        val url = tvStreamUrl ?: return
+        val posSec = (exoPlayer?.currentPosition ?: 0L) / 1000L
+        exoPlayer?.pause()
+        btnPlayPause.setImageResource(R.drawable.ic_play)
+        toast("${dev.name} par cast ho raha hai...")
+        bg.execute {
+            val ok = DlnaCaster.castAndPlay(dev, url, currentTitle, posSec)
+            runOnUiThread {
+                if (ok) toast("${dev.name} par chal gaya!") else {
+                    toast("Cast fail hua. Dobara TV select karein.")
+                    connectedTv = null
+                    updateCastIcons()
+                }
+            }
         }
+    }
+
+    private fun updateCastIcons() {
+        val icon = if (connectedTv != null) R.drawable.ic_cast_connected else R.drawable.ic_cast
+        btnHomeCast.setImageResource(icon)
+        btnPlayerCast.setImageResource(icon)
+        tvConnectedBadge.text = connectedTv?.let { "Connected: ${it.name}" } ?: "No TV connected"
+        tvConnectedBadge.setTextColor(Color.parseColor(if (connectedTv != null) "#22D3EE" else "#94A3B8"))
+    }
+
+    private fun saveRecentItem(title: String, url: String, source: String, cookie: String) {
+        val arr = try { JSONArray(prefs.getString("recent_media", "[]")) } catch (_: Exception) { JSONArray() }
+        val updated = JSONArray()
+        updated.put(JSONObject().apply {
+            put("title", title); put("url", url); put("source", source); put("cookie", cookie)
+        })
+        for (i in 0 until arr.length()) {
+            if (updated.length() >= 12) break
+            val item = arr.optJSONObject(i) ?: continue
+            if (item.optString("url") != url) updated.put(item)
+        }
+        prefs.edit().putString("recent_media", updated.toString()).apply()
+        renderRecentHistory()
+    }
+
+    private fun renderRecentHistory() {
+        recentListContainer.removeAllViews()
+        val arr = try { JSONArray(prefs.getString("recent_media", "[]")) } catch (_: Exception) { JSONArray() }
+        if (arr.length() == 0) {
+            val empty = TextView(this).apply {
+                text = "Abhi koi recent video nahi hai"
+                setTextColor(Color.parseColor("#64748B"))
+                textSize = 12f
+                setPadding(dp(4), dp(6), dp(4), dp(12))
+            }
+            recentListContainer.addView(empty)
+            return
+        }
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val title = item.optString("title", "Video")
+            val url = item.optString("url", "")
+            val src = item.optString("source", "DIRECT")
+            val ck = item.optString("cookie", "")
+            val meta = clouds.firstOrNull { it.type == src } ?: clouds.last()
+
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundResource(R.drawable.bg_card)
+                setPadding(dp(12), dp(10), dp(10), dp(10))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(8)
+                }
+                setOnClickListener {
+                    selectSource(src); urlInput.setText(url); cookieInput.setText(ck)
+                    resolveAndPlay(false)
+                }
+            }
+            val icon = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(26), dp(26))
+                setImageResource(meta.iconRes)
+            }
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = dp(10); marginEnd = dp(8)
+                }
+            }
+            val tvTitle = TextView(this).apply { text = title; setTextColor(Color.WHITE); textSize = 13f; isSingleLine = true }
+            val tvSub = TextView(this).apply { text = "${meta.name} • $url"; setTextColor(Color.parseColor("#94A3B8")); textSize = 11f; isSingleLine = true }
+            col.addView(tvTitle); col.addView(tvSub)
+            val castBtn = ImageButton(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+                setBackgroundColor(Color.TRANSPARENT)
+                setImageResource(R.drawable.ic_cast)
+                setOnClickListener {
+                    selectSource(src); urlInput.setText(url); cookieInput.setText(ck)
+                    resolveAndPlay(true)
+                }
+            }
+            card.addView(icon); card.addView(col); card.addView(castBtn)
+            recentListContainer.addView(card)
+        }
+    }
+
+    private fun loadProfile() {
+        txtProfileName.text = prefs.getString("profile_name", "Arjun")
+        txtProfileSub.text = prefs.getString("profile_sub", "My TV Cast • Tap to edit")
+    }
+
+    private fun editProfileDialog() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(6))
+        }
+        val etName = EditText(this).apply { hint = "Your Name"; setText(txtProfileName.text) }
+        val etSub = EditText(this).apply { hint = "Tagline / Subtitle"; setText(txtProfileSub.text) }
+        box.addView(etName); box.addView(etSub)
+        AlertDialog.Builder(this)
+            .setTitle("Edit Profile")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                val n = etName.text.toString().trim().ifEmpty { "Arjun" }
+                val s = etSub.text.toString().trim().ifEmpty { "My TV Cast" }
+                prefs.edit().putString("profile_name", n).putString("profile_sub", s).apply()
+                loadProfile()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun loadEnabledShortcuts() {
+        val saved = prefs.getStringSet("enabled_shortcuts", null)
+        enabledShortcuts.clear()
+        if (saved.isNullOrEmpty()) allShortcuts.forEach { enabledShortcuts.add(it.id) }
+        else enabledShortcuts.addAll(saved)
+    }
+
+    private fun togglePlayPause() {
+        exoPlayer?.let {
+            if (it.isPlaying) { it.pause(); btnPlayPause.setImageResource(R.drawable.ic_play) }
+            else { it.play(); btnPlayPause.setImageResource(R.drawable.ic_pause) }
+        }
+    }
+
+    private fun seekBy(deltaMs: Long) {
+        exoPlayer?.let {
+            val dur = it.duration.coerceAtLeast(0L)
+            val target = (it.currentPosition + deltaMs).coerceIn(0L, if (dur > 0) dur else Long.MAX_VALUE)
+            it.seekTo(target)
+            val sign = if (deltaMs >= 0) "+" else "-"
+            showHud(formatTime(target), "[$sign${abs(deltaMs) / 1000}s]")
+        }
+    }
+
+    private fun toggleMute() {
+        isMuted = !isMuted
+        exoPlayer?.volume = if (isMuted) 0f else 1f
+        btnPlayerMuteTop.setImageResource(if (isMuted) R.drawable.ic_mute else R.drawable.ic_volume)
+        showHud("Audio", if (isMuted) "Muted" else "Unmuted")
+    }
+
+    private fun cycleSpeed() {
+        speedIndex = (speedIndex + 1) % speeds.size
+        val sp = speeds[speedIndex]
+        exoPlayer?.setPlaybackSpeed(sp)
+        txtSpeedBadge.text = "${sp}x"
+        showHud("Speed", "${sp}x")
+    }
+
+    private fun toggleAspectRatio() {
+        val modes = listOf(
+            AspectRatioFrameLayout.RESIZE_MODE_FIT to "Fit to Screen",
+            AspectRatioFrameLayout.RESIZE_MODE_FILL to "Stretch",
+            AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "Crop / Fill"
+        )
+        currentResizeIndex = (currentResizeIndex + 1) % modes.size
+        playerView.resizeMode = modes[currentResizeIndex].first
+        showHud("Aspect Ratio", modes[currentResizeIndex].second)
+    }
+
+    private fun toggleRotate() {
+        requestedOrientation = if (requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+    }
+
+    private fun setControlsVisible(visible: Boolean) {
+        val v = if (visible) View.VISIBLE else View.GONE
+        topControls.visibility = v
+        centerControls.visibility = v
+        bottomControls.visibility = v
     }
 
     private fun toggleControls() {
         val show = topControls.visibility != View.VISIBLE
-        val v = if (show) View.VISIBLE else View.GONE
-        topControls.visibility = v; centerControls.visibility = v; bottomControls.visibility = v
-        if (show) scheduleHideControls()
+        setControlsVisible(show)
+        if (show) scheduleHideControls() else handler.removeCallbacks(hideControlsRun)
     }
 
-    private fun scheduleHideControls() { handler.removeCallbacks(hideRun); handler.postDelayed(hideRun, 3500) }
+    private fun scheduleHideControls() {
+        handler.removeCallbacks(hideControlsRun)
+        handler.postDelayed(hideControlsRun, 3500)
+    }
+
+    private fun showHud(title: String, sub: String) {
+        gestureHudTitle.text = title
+        gestureHudSub.text = sub
+        gestureHud.visibility = View.VISIBLE
+        handler.removeCallbacks(hideHudRun)
+        handler.postDelayed(hideHudRun, 900)
+    }
+
+    private fun setFullscreen(enable: Boolean) {
+        val ctrl = WindowCompat.getInsetsController(window, window.decorView)
+        if (enable) {
+            ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            ctrl.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            ctrl.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
 
     private fun closePlayer() {
-        handler.removeCallbacks(tickSeek); handler.removeCallbacks(hideRun)
+        handler.removeCallbacks(tickSeek)
+        handler.removeCallbacks(hideControlsRun)
+        handler.removeCallbacks(collapseShortcutsRun)
+        handler.removeCallbacks(sleepTimerRun)
+        sleepTimerMin = 0
         exoPlayer?.release(); exoPlayer = null
-        playerContainer.visibility = View.GONE; homeContainer.visibility = View.VISIBLE
+        playerContainer.visibility = View.GONE
+        homeContainer.visibility = View.VISIBLE
+        drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED)
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setFullscreen(false)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 
+    private fun getFileNameFromUri(uri: Uri): String {
+        return try {
+            contentResolver.query(uri, null, null, null, null)?.use { c ->
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (c.moveToFirst() && idx >= 0) c.getString(idx) else null
+            } ?: "Phone Video"
+        } catch (_: Exception) { "Phone Video" }
+    }
+
+    private fun formatTime(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val h = totalSec / 3600
+        val m = (totalSec % 3600) / 60
+        val s = totalSec % 60
+        return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%02d:%02d", m, s)
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+
+    override fun onStop() {
+        super.onStop()
+        if (!isBackgroundPlay && exoPlayer?.isPlaying == true) {
+            exoPlayer?.pause()
+            btnPlayPause.setImageResource(R.drawable.ic_play)
+        }
+    }
 
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacksAndMessages(null)
-        exoPlayer?.release(); proxyServer.stop(); bg.shutdownNow()
+        exoPlayer?.release()
+        proxyServer.stop()
+        bg.shutdownNow()
     }
 }
