@@ -107,11 +107,12 @@ object VlcFallbackPlayer {
             mp = null; libVlc = null
         }
 
+        var startAtFn: ((Int) -> Unit)? = null
         fun tryNextOrFail(reason: String) {
             if (closed) return
             idx++
             if (idx < urls.size) {
-                startAt(idx)
+                startAtFn?.invoke(idx)
             } else {
                 cleanup()
                 try { dlg.dismiss() } catch (_: Exception) {}
@@ -143,6 +144,8 @@ object VlcFallbackPlayer {
                 tryNextOrFail(e.message ?: "VLC open failed")
             }
         }
+
+        startAtFn = { startAt(it) }
 
         topBar.addView(titleTv)
         topBar.addView(mkBtn("Cast TV", "#0284C7") { cleanup(); dlg.dismiss(); onCastToTv() })
