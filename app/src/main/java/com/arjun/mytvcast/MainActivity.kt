@@ -1338,7 +1338,7 @@ class MainActivity : AppCompatActivity() {
             b.clearVideoSizeConstraints()
         } else {
             b.setMaxVideoSizeSd()
-            b.setMaxVideoHeight(maxHeight)
+            b.setMaxVideoSize(Int.MAX_VALUE, maxHeight)
         }
         player.trackSelectionParameters = b.build()
     }
