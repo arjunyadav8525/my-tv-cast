@@ -197,7 +197,7 @@ object CloudResolver {
         val dlink = first.optString("dlink")
         if (dlink.isBlank()) {
             if (first.optInt("isdir", 0) == 1) throw IllegalStateException("Yeh TeraBox folder link hai. Video file ka link dalein.")
-            throw IllegalStateException("TeraBox dlink nahi mila (errno=$errno).")
+            throw IllegalStateException("TeraBox dlink nahi mila (errno=$errno). Login ya doosra link try karein.")
         }
         val name = first.optString("server_filename", "TeraBox Video")
         val (k, m) = detectMedia(name)
