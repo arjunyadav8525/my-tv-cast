@@ -19,6 +19,11 @@ class LocalProxyServer(private val port: Int = 8999) {
     @Volatile private var running = false
     private var serverSocket: ServerSocket? = null
     private val pool = Executors.newCachedThreadPool()
+    private val mediaVersion = java.util.concurrent.atomic.AtomicLong(0)
+    @Volatile var currentTitle: String = "My TV Cast"
+    @Volatile var currentMediaKind: String = "video"
+    @Volatile var currentMimeType: String = "video/mp4"
+    fun markUpdated() { mediaVersion.incrementAndGet() }
 
     @Volatile var targetUrl: String? = null
     @Volatile var targetCookie: String? = null
@@ -47,7 +52,20 @@ class LocalProxyServer(private val port: Int = 8999) {
         return "http://127.0.0.1:$port/stream.mp4"
     }
 
-    fun getTvUrl(): String = "http://${getLanIp()}:$port/stream.mp4"
+    private fun getMediaPath(): String {
+        val ext = when {
+            currentMimeType.contains("png", true) -> "png"
+            currentMimeType.contains("webp", true) -> "webp"
+            currentMimeType.contains("gif", true) -> "gif"
+            currentMediaKind == "image" -> "jpg"
+            currentMimeType.contains("wav", true) -> "wav"
+            currentMimeType.contains("mpeg", true) || currentMediaKind == "audio" -> "mp3"
+            else -> "mp4"
+        }
+        return "media_${mediaVersion.get()}.$ext"
+    }
+    fun getTvUrl(): String = "http://${getLanIp()}:$port/${getMediaPath()}"
+    fun getBrowserUrl(): String = "http://${getLanIp()}:$port/tv"
 
     fun stop() {
         running = false
@@ -134,6 +152,7 @@ class LocalProxyServer(private val port: Int = 8999) {
                 sb.append("HTTP/1.1 206 Partial Content\r\n")
                 sb.append("Content-Type: $mime\r\n")
                 sb.append("Accept-Ranges: bytes\r\n")
+                sb.append("Access-Control-Allow-Origin: *\r\n")
                 sb.append("Content-Range: bytes $start-$end/$totalLen\r\n")
                 sb.append("Content-Length: ${end - start + 1}\r\n")
                 sb.append("Connection: close\r\n\r\n")
@@ -141,6 +160,7 @@ class LocalProxyServer(private val port: Int = 8999) {
                 sb.append("HTTP/1.1 200 OK\r\n")
                 sb.append("Content-Type: $mime\r\n")
                 sb.append("Accept-Ranges: bytes\r\n")
+                sb.append("Access-Control-Allow-Origin: *\r\n")
                 if (totalLen > 0) sb.append("Content-Length: $totalLen\r\n")
                 sb.append("Connection: close\r\n\r\n")
             }
@@ -186,6 +206,18 @@ class LocalProxyServer(private val port: Int = 8999) {
                     }
                 }
                 val isHead = reqLine.startsWith("HEAD", ignoreCase = true)
+                val path = reqLine.split(" ").getOrNull(1)?.substringBefore("?") ?: "/"
+                if (path == "/" || path == "/tv") {
+                    headersSent = true; sendText(out, "text/html; charset=utf-8", TV_HTML); return
+                }
+                if (path == "/api/status") {
+                    headersSent = true
+                    val has = (localUri != null && contentResolver != null) || !targetUrl.isNullOrBlank()
+                    val st = currentTitle.replace("\\", "\\\\").replace("\"", "\\\"")
+                    val u = "/" + getMediaPath()
+                    sendText(out, "application/json; charset=utf-8", "{\"has\":$has,\"v\":${mediaVersion.get()},\"t\":\"$st\",\"k\":\"$currentMediaKind\",\"u\":\"$u\"}")
+                    return
+                }
 
                 val lUri = localUri
                 val lRes = contentResolver
@@ -208,8 +240,8 @@ class LocalProxyServer(private val port: Int = 8999) {
                 val reason = reasonPhrase(code, activeConn.responseMessage)
                 val rawType = activeConn.contentType?.trim()
                 val cType = when {
-                    rawType.isNullOrBlank() -> "video/mp4"
-                    rawType.startsWith("application/octet-stream", ignoreCase = true) -> "video/mp4"
+                    rawType.isNullOrBlank() -> currentMimeType.ifBlank { "video/mp4" }
+                    rawType.startsWith("application/octet-stream", ignoreCase = true) -> currentMimeType.ifBlank { "video/mp4" }
                     else -> rawType
                 }
                 val cLen = activeConn.getHeaderField("Content-Length")
@@ -217,6 +249,7 @@ class LocalProxyServer(private val port: Int = 8999) {
                 val sb = StringBuilder("HTTP/1.1 $code $reason\r\n")
                 sb.append("Content-Type: $cType\r\n")
                 sb.append("Accept-Ranges: bytes\r\n")
+                sb.append("Access-Control-Allow-Origin: *\r\n")
                 if (!cLen.isNullOrBlank()) sb.append("Content-Length: $cLen\r\n")
                 if (!cRange.isNullOrBlank()) sb.append("Content-Range: $cRange\r\n")
                 sb.append("Connection: close\r\n\r\n")
@@ -251,24 +284,65 @@ class LocalProxyServer(private val port: Int = 8999) {
         }
     }
 
+    private fun sendText(out: OutputStream, ct: String, body: String) {
+        val b = body.toByteArray(Charsets.UTF_8)
+        out.write("HTTP/1.1 200 OK\r\nContent-Type: $ct\r\nContent-Length: ${b.size}\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n".toByteArray())
+        out.write(b); out.flush()
+    }
+
     private fun getLanIp(): String {
-        var fallback = "127.0.0.1"
+        var best: String? = null; var fallback = "127.0.0.1"
         try {
             val nifs = NetworkInterface.getNetworkInterfaces()
             while (nifs.hasMoreElements()) {
                 val nif = nifs.nextElement()
                 if (!nif.isUp || nif.isLoopback) continue
+                val n = nif.name.lowercase()
+                val lan = n.startsWith("wlan") || n.startsWith("ap") || n.startsWith("swlan") || n.startsWith("softap") || n.startsWith("eth")
                 val addrs = nif.inetAddresses
                 while (addrs.hasMoreElements()) {
                     val a = addrs.nextElement()
                     if (a is Inet4Address && !a.isLoopbackAddress) {
                         val ip = a.hostAddress ?: continue
-                        if (ip.startsWith("192.168.")) return ip
+                        if (lan && ip.startsWith("192.168.")) return ip
+                        if (lan && best == null) best = ip
+                        if (ip.startsWith("192.168.") && best == null) best = ip
                         fallback = ip
                     }
                 }
             }
         } catch (_: Exception) {}
-        return fallback
+        return best ?: fallback
+    }
+
+    companion object {
+        private val TV_HTML = """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My TV Cast</title><style>
+*{box-sizing:border-box;margin:0;padding:0}body{background:#050810;color:#fff;font-family:sans-serif;height:100vh;width:100vw;overflow:hidden}
+#v,#im{width:100vw;height:100vh;background:#000;object-fit:contain;display:none}
+#auBox{display:none;height:100vh;flex-direction:column;align-items:center;justify-content:center;gap:20px;padding:24px;text-align:center}
+#auBox h2{color:#22D3EE;font-size:28px}#au{width:80%;max-width:540px}
+#gate{position:fixed;inset:0;background:#050810;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;z-index:20;text-align:center;padding:20px}
+#gate h1{color:#22D3EE;font-size:30px}#gate p{color:#CBD5E1;font-size:17px;max-width:520px}
+#go{background:#0891B2;color:#fff;border:3px solid #22D3EE;border-radius:12px;padding:16px 32px;font-size:20px;font-weight:bold;cursor:pointer}
+#bar{position:fixed;top:12px;left:12px;right:12px;display:none;justify-content:space-between;align-items:center;background:rgba(15,23,42,.82);padding:10px 16px;border-radius:10px;z-index:10}
+#st{color:#22D3EE;font-size:15px;font-weight:bold}.bs button{background:#1E293B;color:#fff;border:1px solid #334155;border-radius:6px;padding:7px 12px;margin-left:6px;cursor:pointer}
+</style></head><body>
+<div id="gate"><h1>My TV Cast Receiver</h1><p>Offline TV Browser Mode ready hai. Remote se button dabayein, phir phone se Video, Photo ya Music play karein.</p><button id="go" autofocus onclick="start()">Connect &amp; Start</button></div>
+<div id="bar"><div id="st">Connected - Phone se media play karein...</div><div class="bs"><button onclick="sk(-10)">-10s</button><button onclick="pp()">Play/Pause</button><button onclick="sk(10)">+10s</button></div></div>
+<video id="v" controls playsinline></video><img id="im"><div id="auBox"><h2 id="auT">Music</h2><audio id="au" controls></audio></div>
+<script>
+var v=document.getElementById('v'),im=document.getElementById('im'),au=document.getElementById('au'),auBox=document.getElementById('auBox'),st=document.getElementById('st'),ok=false,lv=-1,cur='video';
+function start(){ok=true;document.getElementById('gate').style.display='none';document.getElementById('bar').style.display='flex';poll();setInterval(poll,1500);}
+function poll(){if(!ok)return;fetch('/api/status?t='+Date.now()).then(function(r){return r.json();}).then(function(d){
+if(!d.has||d.v===lv)return;lv=d.v;cur=d.k||'video';st.textContent=d.t||'Playing';
+v.pause();au.pause();v.style.display='none';im.style.display='none';auBox.style.display='none';
+if(cur==='image'){im.src=d.u;im.style.display='block';}
+else if(cur==='audio'){document.getElementById('auT').textContent=d.t||'Music';auBox.style.display='flex';au.src=d.u;au.load();au.play().catch(function(){});}
+else{v.style.display='block';v.src=d.u;v.load();v.play().catch(function(){st.textContent='Loaded - Remote se Play dabayein';});}
+}).catch(function(){});}
+function pp(){var m=cur==='audio'?au:v;if(m.paused)m.play();else m.pause();}
+function sk(s){var m=cur==='audio'?au:v;try{m.currentTime=Math.max(0,m.currentTime+s);}catch(e){}}
+document.addEventListener('keydown',function(e){if(!ok){if(e.key==='Enter')start();return;}if(e.key==='ArrowRight')sk(10);else if(e.key==='ArrowLeft')sk(-10);else if(e.key===' ')pp();});
+</script></body></html>"""
     }
 }

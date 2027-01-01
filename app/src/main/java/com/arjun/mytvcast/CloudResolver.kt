@@ -9,12 +9,33 @@ import java.net.URLEncoder
 import java.util.regex.Pattern
 
 object CloudResolver {
+    const val DEFAULT_TB_NDUS = "ndus=Yzop_L9peHuite5eQAl71w4rDsAG3d4AgynPM0W0"
+
+    fun detectMedia(nameOrUrl: String, contentType: String = ""): Pair<String, String> {
+        val ct = contentType.substringBefore(";").trim().lowercase()
+        if (ct.startsWith("image/")) return "image" to ct
+        if (ct.startsWith("audio/")) return "audio" to ct
+        val low = nameOrUrl.substringBefore("?").lowercase()
+        return when {
+            low.endsWith(".jpg") || low.endsWith(".jpeg") -> "image" to "image/jpeg"
+            low.endsWith(".png") -> "image" to "image/png"
+            low.endsWith(".webp") -> "image" to "image/webp"
+            low.endsWith(".gif") -> "image" to "image/gif"
+            low.endsWith(".mp3") -> "audio" to "audio/mpeg"
+            low.endsWith(".m4a") || low.endsWith(".aac") -> "audio" to "audio/mp4"
+            low.endsWith(".wav") -> "audio" to "audio/wav"
+            low.endsWith(".ogg") || low.endsWith(".flac") -> "audio" to "audio/ogg"
+            else -> "video" to "video/mp4"
+        }
+    }
 
     data class ResolvedMedia(
         val streamUrl: String,
         val title: String,
         val cookie: String? = null,
-        val userAgent: String = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0.0.0 Mobile Safari/537.36"
+        val userAgent: String = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124.0.0.0 Mobile Safari/537.36",
+        val mediaKind: String = "video",
+        val mimeType: String = "video/mp4"
     )
 
     fun resolve(rawInput: String, sourceType: String, optionalCookie: String = ""): ResolvedMedia {
@@ -36,7 +57,7 @@ object CloudResolver {
                 title = "OneDrive Video"
             )
             "WEBDAV" -> ResolvedMedia(streamUrl = input, title = "WebDAV Video")
-            else -> ResolvedMedia(streamUrl = input, title = "Stream Video")
+            else -> { val (k, m) = detectMedia(input); ResolvedMedia(input, "Stream Media", mediaKind = k, mimeType = m) }
         }
     }
 
@@ -70,7 +91,8 @@ object CloudResolver {
 
             val cType = conn.contentType ?: ""
             if (!cType.contains("text/html", ignoreCase = true)) {
-                return ResolvedMedia(finalUrl, "GDrive ($fileId)", cookie = setCookies, userAgent = gdriveUa)
+                val (k, m) = detectMedia(finalUrl, cType)
+                return ResolvedMedia(finalUrl, "GDrive ($fileId)", setCookies, gdriveUa, k, m)
             }
 
             val html = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
@@ -118,6 +140,15 @@ object CloudResolver {
     }
 
     private fun resolveTeraBox(url: String, cookie: String): ResolvedMedia {
+        val c = cookie.trim()
+        val userCk = when { c.isBlank() -> ""; c.contains("=") -> c; else -> "ndus=$c" }
+        if (userCk.isNotBlank() && userCk != DEFAULT_TB_NDUS) {
+            try { return fetchTeraBox(url, userCk) } catch (_: Exception) {}
+        }
+        return fetchTeraBox(url, DEFAULT_TB_NDUS)
+    }
+
+    private fun fetchTeraBox(url: String, cookie: String): ResolvedMedia {
         val tbUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
         val trimmedCookie = cookie.trim()
         val formattedCookie = when {
@@ -172,6 +203,7 @@ object CloudResolver {
             throw IllegalStateException("TeraBox dlink khali hai (errno=$errno). Cookie (ndus=...) check karein.")
         }
         val name = first.optString("server_filename", "TeraBox Video")
-        return ResolvedMedia(dlink, name, formattedCookie.ifBlank { null }, tbUa)
+        val (k, m) = detectMedia(name)
+        return ResolvedMedia(dlink, name, formattedCookie.ifBlank { null }, tbUa, k, m)
     }
 }

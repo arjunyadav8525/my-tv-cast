@@ -12,7 +12,6 @@
 
         <LinearLayout
             android:id="@+id/homeContainer"
-            android:fitsSystemWindows="true"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:orientation="vertical"
@@ -439,7 +438,6 @@
 
     <ScrollView
         android:id="@+id/navDrawer"
-        android:fitsSystemWindows="true"
         android:layout_width="290dp"
         android:layout_height="match_parent"
         android:layout_gravity="start"

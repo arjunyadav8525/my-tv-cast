@@ -73,6 +73,8 @@ class MainActivity : AppCompatActivity() {
     private var connectedTv: DlnaCaster.TvDevice? = null
     private var tvStreamUrl: String? = null
     private var currentTitle = "Video"
+    private var currentMediaKind = "video"
+    private var currentMimeType = "video/mp4"
     private var currentResizeIndex = 0
     private var isSeeking = false
 
@@ -130,14 +132,67 @@ class MainActivity : AppCompatActivity() {
     private val pickLocalVideo = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri?.let {
             val title = getFileNameFromUri(it)
+            val (kind, mime) = CloudResolver.detectMedia(title, contentResolver.getType(it) ?: "")
             proxyServer.targetUrl = null
             proxyServer.localUri = it
             proxyServer.contentResolver = applicationContext.contentResolver
+            proxyServer.currentTitle = title
+            proxyServer.currentMediaKind = kind
+            proxyServer.currentMimeType = mime
+            proxyServer.markUpdated()
             proxyServer.start()
             tvStreamUrl = proxyServer.getTvUrl()
             currentTitle = title
+            currentMediaKind = kind
+            currentMimeType = mime
             statusText.text = "Phone file ready: $title"
-            openExoPlayer(it.toString(), title)
+            if (kind == "image") openPhotoViewer(it, null, title) else openExoPlayer(it.toString(), title)
+        }
+    }
+
+    private fun showLocalMediaPicker() {
+        val opts = arrayOf("Video (MP4 / MKV)", "Photo (JPG / PNG / GIF)", "Music (MP3 / Audio)")
+        val mimes = arrayOf("video/*", "image/*", "audio/*")
+        AlertDialog.Builder(this).setTitle("Phone File Chunein").setItems(opts) { _, i ->
+            pickLocalVideo.launch(mimes[i])
+        }.show()
+    }
+
+    private fun openPhotoViewer(localUri: Uri?, remoteUrl: String?, title: String) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#050810"))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+        }
+        val iv = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(380))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        val info = TextView(this).apply {
+            text = "Photo load ho rahi hai..."
+            setTextColor(Color.parseColor("#22D3EE"))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0)
+        }
+        box.addView(iv); box.addView(info)
+        val dlg = AlertDialog.Builder(this).setTitle(title).setView(box)
+            .setPositiveButton("Cast to TV") { _, _ -> handoffToTv() }
+            .setNegativeButton("Close", null).create()
+        dlg.show()
+        bg.execute {
+            try {
+                val bytes = if (localUri != null) contentResolver.openInputStream(localUri)?.use { it.readBytes() }
+                    else java.net.URL(remoteUrl).openStream().use { it.readBytes() }
+                if (bytes != null && bytes.isNotEmpty()) {
+                    val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+                    var sample = 1
+                    while (o.outWidth / sample > 1600 || o.outHeight / sample > 1600) sample *= 2
+                    val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
+                        android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+                    runOnUiThread { if (dlg.isShowing) { iv.setImageBitmap(bmp); info.text = "TV par bhejne ke liye 'Cast to TV' dabayein" } }
+                } else runOnUiThread { if (dlg.isShowing) info.text = "Photo load nahi ho saki" }
+            } catch (_: Exception) { runOnUiThread { if (dlg.isShowing) info.text = "Photo preview error" } }
         }
     }
 
@@ -194,6 +249,17 @@ class MainActivity : AppCompatActivity() {
         loadEnabledShortcuts()
         setupHomeClicks()
         setupDrawerClicks()
+        val applySafeInsets: (View) -> Unit = { v ->
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(v) { view, insets ->
+                val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                val topPad = maxOf(bars.top, dp(32)) + dp(12)
+                view.setPadding(view.paddingLeft, topPad, view.paddingRight, bars.bottom)
+                insets
+            }
+            androidx.core.view.ViewCompat.requestApplyInsets(v)
+        }
+        applySafeInsets(homeContainer)
+        applySafeInsets(findViewById(R.id.navDrawer))
         setupPlayerClicks()
         setupPlayerGestures()
         selectSource("GDRIVE")
@@ -261,7 +327,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.tileDropbox).setOnClickListener { selectSource("DROPBOX") }
         findViewById<View>(R.id.tileWebDav).setOnClickListener { selectSource("WEBDAV") }
         findViewById<View>(R.id.tileDirect).setOnClickListener { selectSource("DIRECT") }
-        findViewById<View>(R.id.tileLocalFiles).setOnClickListener { pickLocalVideo.launch("video/*") }
+        findViewById<View>(R.id.tileLocalFiles).setOnClickListener { showLocalMediaPicker() }
         findViewById<View>(R.id.tileScanTv).setOnClickListener { showTvPickerDialog(castCurrentAfterConnect = false) }
         findViewById<View>(R.id.tileRecent).setOnClickListener { toast("Neeche Recent Media list dekhein"); renderRecentHistory() }
         findViewById<View>(R.id.btnClearHistory).setOnClickListener {
@@ -283,7 +349,7 @@ class MainActivity : AppCompatActivity() {
         bindNav(R.id.navWebDav, "WEBDAV")
         bindNav(R.id.navDirect, "DIRECT")
 
-        findViewById<View>(R.id.navPhoneFiles).setOnClickListener { drawerLayout.closeDrawer(GravityCompat.START); pickLocalVideo.launch("video/*") }
+        findViewById<View>(R.id.navPhoneFiles).setOnClickListener { drawerLayout.closeDrawer(GravityCompat.START); showLocalMediaPicker() }
         findViewById<View>(R.id.navRecentMedia).setOnClickListener { drawerLayout.closeDrawer(GravityCompat.START); renderRecentHistory(); toast("Recent Media refreshed") }
         findViewById<View>(R.id.navCastDevice).setOnClickListener { drawerLayout.closeDrawer(GravityCompat.START); showTvPickerDialog(castCurrentAfterConnect = false) }
     }
@@ -453,7 +519,8 @@ class MainActivity : AppCompatActivity() {
     private fun resolveAndPlay(castOnly: Boolean) {
         val raw = urlInput.text.toString().trim()
         if (raw.isEmpty()) { toast("Pehle video link paste karein!"); return }
-        val cookie = cookieInput.text.toString().trim()
+        val manualCookie = cookieInput.text.toString().trim()
+        val cookie = manualCookie.ifEmpty { prefs.getString("user_tb_ndus", "")?.trim().orEmpty() }
         statusText.text = "Link resolve ho raha hai..."
         bg.execute {
             try {
@@ -462,13 +529,21 @@ class MainActivity : AppCompatActivity() {
                 proxyServer.targetUrl = res.streamUrl
                 proxyServer.targetCookie = res.cookie
                 proxyServer.targetUserAgent = res.userAgent
+                proxyServer.currentTitle = res.title
+                proxyServer.currentMediaKind = res.mediaKind
+                proxyServer.currentMimeType = res.mimeType
+                proxyServer.markUpdated()
                 val phoneUrl = proxyServer.start()
                 tvStreamUrl = proxyServer.getTvUrl()
                 currentTitle = res.title
+                currentMediaKind = res.mediaKind
+                currentMimeType = res.mimeType
                 runOnUiThread {
-                    saveRecentItem(res.title, raw, selectedSource, cookie)
+                    saveRecentItem(res.title, raw, selectedSource, manualCookie)
                     statusText.text = "Ready: ${res.title}"
-                    if (castOnly) handoffToTv() else openExoPlayer(phoneUrl, res.title)
+                    if (castOnly) handoffToTv()
+                    else if (res.mediaKind == "image") openPhotoViewer(null, phoneUrl, res.title)
+                    else openExoPlayer(phoneUrl, res.title)
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -748,6 +823,27 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(12), 0, 0)
         }
         wrap.addView(listBox)
+        val bCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setBackgroundResource(R.drawable.bg_card)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) }
+        }
+        val bTitle = TextView(this).apply { text = "Web Browser Cast (Offline Backup)"; setTextColor(Color.parseColor("#22D3EE")); textSize = 13f; setTypeface(null, android.graphics.Typeface.BOLD) }
+        val bHint = TextView(this).apply { text = "TV scan mein na aaye to TV browser mein yeh link kholein (bina internet chalega):"; setTextColor(Color.parseColor("#CBD5E1")); textSize = 11.5f; setPadding(0, dp(4), 0, dp(6)) }
+        val bUrl = TextView(this).apply { text = "Loading link..."; setTextColor(Color.WHITE); textSize = 13.5f; setTypeface(null, android.graphics.Typeface.BOLD); setPadding(0, 0, 0, dp(8)) }
+        val bCopy = TextView(this).apply {
+            text = "Copy TV Browser Link"; setTextColor(Color.parseColor("#050810")); setBackgroundColor(Color.parseColor("#22D3EE"))
+            gravity = Gravity.CENTER; textSize = 12.5f; setTypeface(null, android.graphics.Typeface.BOLD); setPadding(dp(10), dp(8), dp(10), dp(8))
+            setOnClickListener {
+                val u = bUrl.text.toString()
+                if (u.startsWith("http")) {
+                    (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("TV Link", u))
+                    toast("Link copy ho gaya! TV browser mein kholein")
+                }
+            }
+        }
+        bCard.addView(bTitle); bCard.addView(bHint); bCard.addView(bUrl); bCard.addView(bCopy); wrap.addView(bCard)
+        bg.execute { proxyServer.start(); val u = proxyServer.getBrowserUrl(); runOnUiThread { bUrl.text = u } }
 
         val builder = AlertDialog.Builder(this)
             .setTitle("Select a device to cast to")
@@ -829,7 +925,7 @@ class MainActivity : AppCompatActivity() {
         btnPlayPause.setImageResource(R.drawable.ic_play)
         toast("${dev.name} par cast ho raha hai...")
         bg.execute {
-            val ok = DlnaCaster.castAndPlay(dev, url, currentTitle, posSec)
+            val ok = DlnaCaster.castAndPlay(dev, url, currentTitle, posSec, currentMediaKind, currentMimeType)
             runOnUiThread {
                 if (ok) toast("${dev.name} par chal gaya!") else {
                     toast("Cast fail hua. Dobara TV select karein.")
@@ -930,24 +1026,70 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun editProfileDialog() {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(6))
-        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), dp(6)) }
         val etName = EditText(this).apply { hint = "Your Name"; setText(txtProfileName.text) }
         val etSub = EditText(this).apply { hint = "Tagline / Subtitle"; setText(txtProfileSub.text) }
-        box.addView(etName); box.addView(etSub)
-        AlertDialog.Builder(this)
-            .setTitle("Edit Profile")
-            .setView(box)
+        val hasTb = !prefs.getString("user_tb_ndus", "").isNullOrBlank()
+        val tbSt = TextView(this).apply {
+            text = if (hasTb) "TeraBox: Personal Account Connected" else "TeraBox: Default Shared Active (Login optional)"
+            setTextColor(Color.parseColor(if (hasTb) "#22D3EE" else "#94A3B8")); textSize = 12.5f; setPadding(0, dp(12), 0, dp(6))
+        }
+        val btnTb = TextView(this).apply {
+            text = if (hasTb) "Logout My TeraBox (Use Default)" else "Add / Login My TeraBox Account"
+            setTextColor(Color.WHITE); setBackgroundColor(Color.parseColor(if (hasTb) "#B91C1C" else "#0891B2"))
+            gravity = Gravity.CENTER; textSize = 13f; setTypeface(null, android.graphics.Typeface.BOLD); setPadding(dp(10), dp(10), dp(10), dp(10))
+        }
+        box.addView(etName); box.addView(etSub); box.addView(tbSt); box.addView(btnTb)
+        val dlg = AlertDialog.Builder(this).setTitle("Profile & TeraBox").setView(box)
             .setPositiveButton("Save") { _, _ ->
-                val n = etName.text.toString().trim().ifEmpty { "Arjun" }
-                val s = etSub.text.toString().trim().ifEmpty { "My TV Cast" }
-                prefs.edit().putString("profile_name", n).putString("profile_sub", s).apply()
+                prefs.edit().putString("profile_name", etName.text.toString().trim().ifEmpty { "Arjun" })
+                    .putString("profile_sub", etSub.text.toString().trim().ifEmpty { "My TV Cast" }).apply()
                 loadProfile()
+            }.setNegativeButton("Cancel", null).create()
+        btnTb.setOnClickListener {
+            dlg.dismiss()
+            if (hasTb) {
+                prefs.edit().remove("user_tb_ndus").apply()
+                android.webkit.CookieManager.getInstance().removeAllCookies(null)
+                toast("TeraBox logout! Wapas default key par chalega")
+            } else openTeraBoxLoginDialog()
+        }
+        dlg.show()
+    }
+
+    private fun openTeraBoxLoginDialog() {
+        val cm = android.webkit.CookieManager.getInstance(); cm.setAcceptCookie(true)
+        var dlgRef: AlertDialog? = null
+        fun checkCk(): Boolean {
+            for (u in listOf("https://www.1024terabox.com", "https://1024terabox.com", "https://dm.1024terabox.com")) {
+                val m = Regex("ndus=([^;\\s]+)").find(cm.getCookie(u) ?: continue)
+                if (m != null && m.groupValues[1].isNotBlank()) {
+                    prefs.edit().putString("user_tb_ndus", "ndus=${m.groupValues[1]}").apply()
+                    toast("TeraBox Connected! Ab aapka account use hoga")
+                    dlgRef?.dismiss(); return true
+                }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+            return false
+        }
+        val wv = android.webkit.WebView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(460))
+            settings.javaScriptEnabled = true; settings.domStorageEnabled = true
+            cm.setAcceptThirdPartyCookies(this, true)
+            webViewClient = object : android.webkit.WebViewClient() {
+                override fun onPageFinished(view: android.webkit.WebView?, url: String?) { checkCk() }
+            }
+            loadUrl("https://www.1024terabox.com/")
+        }
+        val dlg = AlertDialog.Builder(this).setTitle("TeraBox Login (Auto Save)").setView(wv)
+            .setPositiveButton("Done / Check", null).setNegativeButton("Cancel", null).create()
+        dlgRef = dlg
+        dlg.setOnShowListener {
+            dlg.window?.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+            dlg.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                if (!checkCk()) toast("Login karke dobara 'Done / Check' dabayein")
+            }
+        }
+        dlg.show()
     }
 
     private fun loadEnabledShortcuts() {

@@ -100,9 +100,17 @@ object DlnaCaster {
         } catch (_: Exception) { null }
     }
 
-    fun castAndPlay(device: TvDevice, url: String, title: String, startSec: Long = 0): Boolean {
+    fun castAndPlay(device: TvDevice, url: String, title: String, startSec: Long = 0, mediaKind: String = "video", mimeType: String = "video/mp4"): Boolean {
         val u = escapeXml(url); val t = escapeXml(title)
-        val proto = "http-get:*:video/mp4:DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
+        val upnpCls = when (mediaKind) {
+            "image" -> "object.item.imageItem.photo"
+            "audio" -> "object.item.audioItem.musicTrack"
+            else -> "$upnpCls"
+        }
+        val mime = mimeType.ifBlank { if (mediaKind == "image") "image/jpeg" else if (mediaKind == "audio") "audio/mpeg" else "video/mp4" }
+        val flags = if (mediaKind == "image") "DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=00D00000000000000000000000000000"
+            else "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
+        val proto = "http-get:*:$mime:$flags"
         val setBody = """<?xml version="1.0" encoding="utf-8"?>
 <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>
 <u:SetAVTransportURI xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID>
@@ -115,6 +123,7 @@ object DlnaCaster {
 </s:Body></s:Envelope>"""
         val svc = "urn:schemas-upnp-org:service:AVTransport:1"
         if (!sendSoap(device.controlUrl, "\"$svc#SetAVTransportURI\"", setBody)) return false
+        if (mediaKind == "image") { sendSoap(device.controlUrl, "\"$svc#Play\"", playBody); return true }
         val ok = sendSoap(device.controlUrl, "\"$svc#Play\"", playBody)
         if (ok && startSec > 2) {
             val h = startSec / 3600; val m = (startSec % 3600) / 60; val s = startSec % 60
