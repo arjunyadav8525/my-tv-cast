@@ -1,114 +1,153 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="#121212"
-    android:padding="12dp">
+    android:background="#0B1220">
 
-    <LinearLayout
+    <ScrollView
+        android:id="@+id/homeContainer"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingBottom="10dp">
+        android:layout_height="match_parent"
+        android:padding="16dp">
 
-        <TextView
-            android:layout_width="0dp"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="My TV Cast"
-            android:textColor="#FFFFFF"
-            android:textSize="20sp"
-            android:textStyle="bold" />
+            android:orientation="vertical">
 
-        <Button
-            android:id="@+id/btnConnectTv"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Connect TV"
-            android:backgroundTint="#00BCD4"
-            android:textColor="#000000" />
-    </LinearLayout>
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="My TV Cast"
+                android:textColor="#FFFFFF"
+                android:textSize="28sp"
+                android:textStyle="bold" />
 
+            <TextView
+                android:id="@+id/statusText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Cloud chunein ya link paste karein"
+                android:textColor="#94A3B8"
+                android:textSize="13sp" />
+
+            <GridLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:columnCount="2"
+                android:useDefaultMargins="true">
+
+                <Button android:id="@+id/btnGDrive" android:layout_width="0dp" android:layout_height="76dp" android:layout_columnWeight="1" android:backgroundTint="#1D4ED8" android:text="Google Drive\n(Bypass)" android:textAllCaps="false" android:textColor="#FFFFFF" />
+                <Button android:id="@+id/btnTeraBox" android:layout_width="0dp" android:layout_height="76dp" android:layout_columnWeight="1" android:backgroundTint="#7C3AED" android:text="TeraBox\n(Share Link)" android:textAllCaps="false" android:textColor="#FFFFFF" />
+                <Button android:id="@+id/btnDropbox" android:layout_width="0dp" android:layout_height="76dp" android:layout_columnWeight="1" android:backgroundTint="#0284C7" android:text="Dropbox\n(Direct)" android:textAllCaps="false" android:textColor="#FFFFFF" />
+                <Button android:id="@+id/btnOneDrive" android:layout_width="0dp" android:layout_height="76dp" android:layout_columnWeight="1" android:backgroundTint="#0F766E" android:text="OneDrive\n(Direct)" android:textAllCaps="false" android:textColor="#FFFFFF" />
+                <Button android:id="@+id/btnWebDav" android:layout_width="0dp" android:layout_height="76dp" android:layout_columnWeight="1" android:backgroundTint="#4F46E5" android:text="WebDAV\n(pCloud/Yandex)" android:textAllCaps="false" android:textColor="#FFFFFF" />
+                <Button android:id="@+id/btnDirectUrl" android:layout_width="0dp" android:layout_height="76dp" android:layout_columnWeight="1" android:backgroundTint="#BE185D" android:text="Direct / IPTV\n(MP4/MKV/M3U8)" android:textAllCaps="false" android:textColor="#FFFFFF" />
+                <Button android:id="@+id/btnLocalGallery" android:layout_width="0dp" android:layout_height="64dp" android:layout_columnSpan="2" android:layout_columnWeight="1" android:layout_gravity="fill_horizontal" android:backgroundTint="#D97706" android:text="Phone Gallery (Offline Video)" android:textAllCaps="false" android:textColor="#FFFFFF" />
+            </GridLayout>
+            <EditText
+                android:id="@+id/urlInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:background="#1E293B"
+                android:hint="Video ya Share link paste karein..."
+                android:padding="14dp"
+                android:textColor="#FFFFFF"
+                android:textColorHint="#64748B" />
+
+            <EditText
+                android:id="@+id/cookieInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="#1E293B"
+                android:hint="(Optional) TeraBox Cookie (ndus=...)"
+                android:padding="12dp"
+                android:textColor="#FFFFFF"
+                android:textColorHint="#64748B"
+                android:visibility="gone" />
+
+            <Button
+                android:id="@+id/btnPlayNow"
+                android:layout_width="match_parent"
+                android:layout_height="54dp"
+                android:layout_marginTop="14dp"
+                android:backgroundTint="#2563EB"
+                android:text="Play on Phone (ExoPlayer)"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnCastDirect"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_marginTop="8dp"
+                android:backgroundTint="#0891B2"
+                android:text="Find &amp; Cast to Samsung TV (DLNA)"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp" />
+
+        </LinearLayout>
+    </ScrollView>
     <FrameLayout
+        android:id="@+id/playerContainer"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:background="#000000">
+        android:layout_height="match_parent"
+        android:background="#000000"
+        android:visibility="gone">
 
         <androidx.media3.ui.PlayerView
             android:id="@+id/playerView"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:visibility="gone"
-            app:use_controller="true" />
+            app:use_controller="false" />
 
-        <ImageView
-            android:id="@+id/imageView"
+        <LinearLayout
+            android:id="@+id/topControls"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:scaleType="fitCenter"
-            android:visibility="gone" />
+            android:layout_height="wrap_content"
+            android:background="#99000000"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="10dp">
+            <Button android:id="@+id/btnBack" android:layout_width="wrap_content" android:layout_height="wrap_content" android:backgroundTint="#334155" android:text="← Back" android:textAllCaps="false" android:textColor="#FFFFFF" />
+            <TextView android:id="@+id/playerTitle" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:layout_weight="1" android:ellipsize="end" android:singleLine="true" android:text="Video" android:textColor="#FFFFFF" android:textSize="15sp" android:textStyle="bold" />
+            <Button android:id="@+id/btnCastOverlay" android:layout_width="wrap_content" android:layout_height="wrap_content" android:backgroundTint="#06B6D4" android:text="Cast TV" android:textAllCaps="false" android:textColor="#FFFFFF" />
+        </LinearLayout>
 
-        <TextView
-            android:id="@+id/tvPlaceholder"
+        <LinearLayout
+            android:id="@+id/centerControls"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
-            android:text="कोई वीडियो या फोटो चुनें\nया Google Drive लिंक डालें"
-            android:textColor="#AAAAAA"
-            android:textSize="16sp"
-            android:gravity="center" />
+            android:gravity="center"
+            android:orientation="horizontal">
+            <Button android:id="@+id/btnRew" android:layout_width="64dp" android:layout_height="64dp" android:backgroundTint="#66000000" android:text="↺10" android:textColor="#FFFFFF" />
+            <Button android:id="@+id/btnPlayPause" android:layout_width="82dp" android:layout_height="82dp" android:layout_marginHorizontal="22dp" android:backgroundTint="#A855F7" android:text="❚❚" android:textColor="#FFFFFF" android:textSize="22sp" />
+            <Button android:id="@+id/btnFwd" android:layout_width="64dp" android:layout_height="64dp" android:backgroundTint="#66000000" android:text="↻10" android:textColor="#FFFFFF" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/bottomControls"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:background="#99000000"
+            android:orientation="vertical"
+            android:padding="10dp">
+            <SeekBar android:id="@+id/seekBar" android:layout_width="match_parent" android:layout_height="wrap_content" android:max="1000" />
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:gravity="center" android:orientation="horizontal">
+                <Button android:id="@+id/btnAspect" android:layout_width="wrap_content" android:layout_height="wrap_content" android:backgroundTint="#334155" android:text="Fit" android:textAllCaps="false" android:textColor="#FFFFFF" />
+                <Button android:id="@+id/btnRotate" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:backgroundTint="#334155" android:text="Rotate" android:textAllCaps="false" android:textColor="#FFFFFF" />
+                <Button android:id="@+id/btnLock" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="10dp" android:backgroundTint="#334155" android:text="Lock" android:textAllCaps="false" android:textColor="#FFFFFF" />
+            </LinearLayout>
+        </LinearLayout>
     </FrameLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingTop="12dp">
-
-        <EditText
-            android:id="@+id/etDriveLink"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:hint="Google Drive लिंक यहाँ पेस्ट करें"
-            android:textColor="#FFFFFF"
-            android:textColorHint="#888888"
-            android:backgroundTint="#00BCD4"
-            android:singleLine="true" />
-
-        <Button
-            android:id="@+id/btnPlayLink"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Play Link"
-            android:layout_marginStart="6dp" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingTop="8dp">
-
-        <Button
-            android:id="@+id/btnPickMedia"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Phone Media"
-            android:layout_marginEnd="6dp" />
-
-        <Button
-            android:id="@+id/btnDriveLogin"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Drive Login"
-            android:layout_marginStart="6dp" />
-    </LinearLayout>
-
-</LinearLayout>
+</FrameLayout>

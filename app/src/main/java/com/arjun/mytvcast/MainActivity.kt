@@ -1,75 +1,58 @@
 package com.arjun.mytvcast
 
 import android.app.AlertDialog
-import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
+import android.os.Handler
+import android.os.Looper
 import android.view.View
-import android.widget.Button
-import android.widget.EditText
-import android.widget.ImageView
-import android.widget.TextView
-import android.widget.Toast
-import androidx.activity.result.PickVisualMediaRequest
+import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
-import com.google.android.gms.auth.GoogleAuthUtil
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInAccount
-import com.google.android.gms.auth.api.signin.GoogleSignInClient
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions
-import com.google.android.gms.common.api.ApiException
-import com.google.android.gms.common.api.Scope
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
-import kotlin.concurrent.thread
-
-data class DriveItem(
-    val id: String,
-    val name: String,
-    val mimeType: String
-) {
-    val isFolder: Boolean
-        get() = mimeType == "application/vnd.google-apps.folder"
-}
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
-    private var player: ExoPlayer? = null
+    private val bg = Executors.newCachedThreadPool()
+    private val proxyServer = LocalProxyServer(8999)
+    private val handler = Handler(Looper.getMainLooper())
+    private var exoPlayer: ExoPlayer? = null
+    private var selectedSource = "GDRIVE"
+    private var isTouchLocked = false
+    private var currentResizeIndex = 0
+    private var tvStreamUrl: String? = null
+    private var currentTitle = "Video"
+    private var isSeeking = false
+
+    private lateinit var homeContainer: View
+    private lateinit var playerContainer: View
     private lateinit var playerView: PlayerView
-    private lateinit var imageView: ImageView
-    private lateinit var tvPlaceholder: TextView
-    private lateinit var etDriveLink: EditText
-    private lateinit var btnDriveLogin: Button
-    private lateinit var googleSignInClient: GoogleSignInClient
+    private lateinit var topControls: View
+    private lateinit var centerControls: View
+    private lateinit var bottomControls: View
+    private lateinit var statusText: TextView
+    private lateinit var urlInput: EditText
+    private lateinit var cookieInput: EditText
+    private lateinit var playerTitle: TextView
+    private lateinit var btnPlayPause: Button
+    private lateinit var seekBar: SeekBar
 
-    private val DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
-    private val folderStack = mutableListOf<Pair<String, String>>()
-
-    private val pickMedia = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
-            handleSelectedUri(uri)
-        } else {
-            Toast.makeText(this, "कोई फाइल नहीं चुनी गई", Toast.LENGTH_SHORT).show()
-        }
+    private val pickLocalVideo = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        uri?.let { tvStreamUrl = null; openExoPlayer(it.toString(), "Phone Gallery Video") }
     }
 
-    private val signInLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
-        try {
-            val account = task.getResult(ApiException::class.java)
-            updateDriveButton(account)
-            Toast.makeText(this, "Drive Login सफल: ${account?.email}", Toast.LENGTH_SHORT).show()
-            if (account != null) {
-                openDriveBrowser("root", "My Drive")
+    private val tickSeek = object : Runnable {
+        override fun run() {
+            val p = exoPlayer
+            if (p != null && !isSeeking && p.duration > 0) {
+                seekBar.progress = ((p.currentPosition * 1000L) / p.duration).toInt().coerceIn(0, 1000)
             }
-        } catch (e: ApiException) {
-            Toast.makeText(this, "Login फेल (Code: ${e.statusCode})", Toast.LENGTH_LONG).show()
+            handler.postDelayed(this, 500)
         }
     }
 
@@ -77,238 +60,164 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        homeContainer = findViewById(R.id.homeContainer)
+        playerContainer = findViewById(R.id.playerContainer)
         playerView = findViewById(R.id.playerView)
-        imageView = findViewById(R.id.imageView)
-        tvPlaceholder = findViewById(R.id.tvPlaceholder)
-        etDriveLink = findViewById(R.id.etDriveLink)
+        topControls = findViewById(R.id.topControls)
+        centerControls = findViewById(R.id.centerControls)
+        bottomControls = findViewById(R.id.bottomControls)
+        statusText = findViewById(R.id.statusText)
+        urlInput = findViewById(R.id.urlInput)
+        cookieInput = findViewById(R.id.cookieInput)
+        playerTitle = findViewById(R.id.playerTitle)
+        btnPlayPause = findViewById(R.id.btnPlayPause)
+        seekBar = findViewById(R.id.seekBar)
 
-        val btnConnectTv: Button = findViewById(R.id.btnConnectTv)
-        val btnPickMedia: Button = findViewById(R.id.btnPickMedia)
-        val btnPlayLink: Button = findViewById(R.id.btnPlayLink)
-        btnDriveLogin = findViewById(R.id.btnDriveLogin)
+        findViewById<Button>(R.id.btnGDrive).setOnClickListener { selectSource("GDRIVE", "Google Drive link paste karein") }
+        findViewById<Button>(R.id.btnTeraBox).setOnClickListener { selectSource("TERABOX", "TeraBox share link paste karein") }
+        findViewById<Button>(R.id.btnDropbox).setOnClickListener { selectSource("DROPBOX", "Dropbox share link paste karein") }
+        findViewById<Button>(R.id.btnOneDrive).setOnClickListener { selectSource("ONEDRIVE", "OneDrive share link paste karein") }
+        findViewById<Button>(R.id.btnWebDav).setOnClickListener { selectSource("WEBDAV", "WebDAV video URL paste karein") }
+        findViewById<Button>(R.id.btnDirectUrl).setOnClickListener { selectSource("DIRECT", "MP4 / MKV / M3U8 link paste karein") }
+        findViewById<Button>(R.id.btnLocalGallery).setOnClickListener { pickLocalVideo.launch("video/*") }
+        findViewById<Button>(R.id.btnPlayNow).setOnClickListener { resolveAndPlay(false) }
+        findViewById<Button>(R.id.btnCastDirect).setOnClickListener { resolveAndPlay(true) }
 
-        val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-            .requestEmail()
-            .requestScopes(Scope(DRIVE_READONLY_SCOPE))
-            .build()
-        googleSignInClient = GoogleSignIn.getClient(this, gso)
-
-        updateDriveButton(GoogleSignIn.getLastSignedInAccount(this))
-
-        btnConnectTv.setOnClickListener {
-            openCastSettings()
-        }
-
-        btnPickMedia.setOnClickListener {
-            pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-        }
-
-        btnPlayLink.setOnClickListener {
-            val rawUrl = etDriveLink.text.toString().trim()
-            if (rawUrl.isEmpty()) {
-                Toast.makeText(this, "कृपया Google Drive या TeraBox लिंक डालें", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-
-            if (isTeraBoxUrl(rawUrl)) {
-                showCastReadyState("TeraBox लिंक", rawUrl, isTeraBox = true)
-            } else {
-                val directUrl = convertGoogleDriveUrl(rawUrl)
-                showCastReadyState("Google Drive / Direct लिंक", directUrl, isTeraBox = false)
+        findViewById<Button>(R.id.btnBack).setOnClickListener { closePlayer() }
+        findViewById<Button>(R.id.btnCastOverlay).setOnClickListener { handoffToTv() }
+        findViewById<Button>(R.id.btnRew).setOnClickListener { exoPlayer?.let { it.seekTo((it.currentPosition - 10000L).coerceAtLeast(0L)) } }
+        findViewById<Button>(R.id.btnFwd).setOnClickListener { exoPlayer?.let { it.seekTo(it.currentPosition + 10000L) } }
+        btnPlayPause.setOnClickListener {
+            exoPlayer?.let {
+                if (it.isPlaying) { it.pause(); btnPlayPause.text = "▶" }
+                else { it.play(); btnPlayPause.text = "❚❚" }
             }
         }
-
-        btnDriveLogin.setOnClickListener {
-            val existing = GoogleSignIn.getLastSignedInAccount(this)
-            if (existing != null) {
-                folderStack.clear()
-                openDriveBrowser("root", "My Drive")
-            } else {
-                signInLauncher.launch(googleSignInClient.signInIntent)
-            }
+        findViewById<Button>(R.id.btnAspect).setOnClickListener { toggleAspectRatio(it as Button) }
+        findViewById<Button>(R.id.btnRotate).setOnClickListener {
+            requestedOrientation = if (requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         }
+        findViewById<Button>(R.id.btnLock).setOnClickListener {
+            isTouchLocked = !isTouchLocked; (it as Button).text = if (isTouchLocked) "Unlock" else "Lock"
+            toast(if (isTouchLocked) "Touch Locked" else "Touch Unlocked")
+        }
+        seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {}
+            override fun onStartTrackingTouch(sb: SeekBar?) { isSeeking = true }
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                exoPlayer?.let { if (it.duration > 0) it.seekTo((it.duration * (sb?.progress ?: 0)) / 1000L) }
+                isSeeking = false
+            }
+        })
+        playerView.setOnClickListener { if (!isTouchLocked) toggleControls() }
     }
 
-    private fun updateDriveButton(account: GoogleSignInAccount?) {
-        btnDriveLogin.text = if (account != null) "Drive Files" else "Drive Login"
+    private fun selectSource(type: String, hint: String) {
+        selectedSource = type; urlInput.hint = hint
+        cookieInput.visibility = if (type == "TERABOX") View.VISIBLE else View.GONE
+        statusText.text = "Selected: $type"
     }
 
-    private fun openDriveBrowser(folderId: String, folderName: String) {
-        val account = GoogleSignIn.getLastSignedInAccount(this)?.account
-        if (account == null) {
-            Toast.makeText(this, "पहले Drive Login करें", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        Toast.makeText(this, "$folderName लोड हो रहा है...", Toast.LENGTH_SHORT).show()
-
-        thread {
+    private fun resolveAndPlay(castOnly: Boolean) {
+        val raw = urlInput.text.toString().trim()
+        if (raw.isEmpty()) { toast("Pehle link paste karein!"); return }
+        val cookie = cookieInput.text.toString().trim()
+        statusText.text = "Link resolve ho raha hai..."
+        bg.execute {
             try {
-                val token = GoogleAuthUtil.getToken(
-                    this,
-                    account,
-                    "oauth2:$DRIVE_READONLY_SCOPE"
-                )
-
-                val query = "'$folderId' in parents and trashed = false and " +
-                        "(mimeType = 'application/vnd.google-apps.folder' or mimeType contains 'video/' or mimeType contains 'image/')"
-                val encodedQ = URLEncoder.encode(query, "UTF-8")
-                val urlStr = "https://www.googleapis.com/drive/v3/files?q=$encodedQ" +
-                        "&fields=files(id,name,mimeType)&orderBy=folder,name&pageSize=100"
-
-                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    setRequestProperty("Authorization", "Bearer $token")
-                    connectTimeout = 10000
-                    readTimeout = 10000
-                }
-
-                val responseCode = conn.responseCode
-                val body = if (responseCode in 200..299) {
-                    conn.inputStream.bufferedReader().use { it.readText() }
-                } else {
-                    conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "Error $responseCode"
-                }
-                conn.disconnect()
-
-                if (responseCode !in 200..299) {
-                    runOnUiThread {
-                        Toast.makeText(this, "Drive Error ($responseCode)", Toast.LENGTH_LONG).show()
-                    }
-                    return@thread
-                }
-
-                val json = JSONObject(body)
-                val filesArr = json.optJSONArray("files")
-                val items = mutableListOf<DriveItem>()
-                if (filesArr != null) {
-                    for (i in 0 until filesArr.length()) {
-                        val obj = filesArr.getJSONObject(i)
-                        items.add(
-                            DriveItem(
-                                id = obj.getString("id"),
-                                name = obj.getString("name"),
-                                mimeType = obj.optString("mimeType", "")
-                            )
-                        )
-                    }
-                }
-
+                val res = CloudResolver.resolve(raw, selectedSource, cookie)
+                proxyServer.targetUrl = res.streamUrl
+                proxyServer.targetCookie = res.cookie
+                proxyServer.targetUserAgent = res.userAgent
+                val phoneUrl = proxyServer.start()
+                tvStreamUrl = proxyServer.getTvUrl()
+                currentTitle = res.title
                 runOnUiThread {
-                    showDriveFolderDialog(folderId, folderName, items)
+                    statusText.text = "Ready: ${res.title}"
+                    if (castOnly) handoffToTv() else openExoPlayer(phoneUrl, res.title)
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    Toast.makeText(this, "फाइल लोड करने में समस्या: ${e.message}", Toast.LENGTH_LONG).show()
+                    statusText.text = "Error: ${e.message}"
+                    toast(e.message ?: "Resolve failed")
                 }
             }
         }
     }
 
-    private fun showDriveFolderDialog(folderId: String, folderName: String, items: List<DriveItem>) {
-        val labels = items.map {
-            when {
-                it.isFolder -> "📁 ${it.name}"
-                it.mimeType.startsWith("video/") -> "🎬 ${it.name}"
-                else -> "🖼️ ${it.name}"
+    private fun openExoPlayer(url: String, title: String) {
+        homeContainer.visibility = View.GONE
+        playerContainer.visibility = View.VISIBLE
+        playerTitle.text = title
+        exoPlayer?.release()
+        exoPlayer = ExoPlayer.Builder(this).build().also {
+            playerView.player = it; it.setMediaItem(MediaItem.fromUri(url))
+            it.prepare(); it.play()
+        }
+        btnPlayPause.text = "❚❚"
+        handler.removeCallbacks(tickSeek); handler.post(tickSeek)
+        scheduleHideControls()
+    }
+
+    private fun handoffToTv() {
+        val posSec = (exoPlayer?.currentPosition ?: 0L) / 1000L
+        exoPlayer?.pause(); btnPlayPause.text = "▶"
+        val url = tvStreamUrl ?: run { toast("Pehle online link load karein."); return }
+        toast("Samsung TV khoj rahe hain...")
+        bg.execute {
+            val devices = DlnaCaster.discoverTvDevices()
+            runOnUiThread {
+                if (devices.isEmpty()) { toast("Koi DLNA TV nahi mila. Ek hi Wi-Fi par rakhein."); return@runOnUiThread }
+                val names = devices.map { it.name }.toTypedArray()
+                AlertDialog.Builder(this).setTitle("TV Chunein (${posSec}s)")
+                    .setItems(names) { _, i ->
+                        bg.execute {
+                            val ok = DlnaCaster.castAndPlay(devices[i], url, currentTitle, posSec)
+                            runOnUiThread { toast(if (ok) "TV par cast ho gaya!" else "Cast failed.") }
+                        }
+                    }.show()
             }
-        }.toTypedArray()
-
-        val builder = AlertDialog.Builder(this)
-            .setTitle("Google Drive: $folderName")
-
-        if (items.isEmpty()) {
-            builder.setMessage("इस फोल्डर में कोई वीडियो, फोटो या सब-फोल्डर नहीं मिला।")
-        } else {
-            builder.setItems(labels) { _, which ->
-                val selected = items[which]
-                if (selected.isFolder) {
-                    folderStack.add(Pair(folderId, folderName))
-                    openDriveBrowser(selected.id, selected.name)
-                } else {
-                    val shareLink = "https://drive.google.com/file/d/${selected.id}/view"
-                    val directUrl = "https://drive.google.com/uc?export=download&id=${selected.id}"
-                    etDriveLink.setText(shareLink)
-                    showCastReadyState(selected.name, directUrl, isTeraBox = false)
-                }
-            }
-        }
-
-        if (folderStack.isNotEmpty()) {
-            builder.setNegativeButton("⬅ वापस") { _, _ ->
-                val prev = folderStack.removeAt(folderStack.size - 1)
-                openDriveBrowser(prev.first, prev.second)
-            }
-        } else {
-            builder.setNegativeButton("बंद करें", null)
-        }
-
-        builder.show()
-    }
-
-    private fun showCastReadyState(title: String, url: String, isTeraBox: Boolean) {
-        stopVideo()
-        playerView.visibility = View.GONE
-        imageView.visibility = View.GONE
-        tvPlaceholder.visibility = View.VISIBLE
-
-        val sourceNote = if (isTeraBox) {
-            "🔗 TeraBox लिंक पहचाना गया है।\nइसे सीधे टीवी पर चलाने के लिए अगले अपडेट में DLNA स्ट्रीम पार्सर जोड़ा जाएगा।"
-        } else {
-            "ऊपर 'Connect TV' से Samsung TV चुनकर कास्ट करें।"
-        }
-
-        tvPlaceholder.text = "📺 TV पर कास्ट के लिए तैयार:\n$title\n\n(फोन की स्क्रीन और आवाज़ बंद रखी गई है)\n$sourceNote"
-        Toast.makeText(this, "चुन लिया गया: $title", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun handleSelectedUri(uri: Uri) {
-        val mimeType = contentResolver.getType(uri) ?: ""
-        if (mimeType.startsWith("image/")) {
-            stopVideo()
-            tvPlaceholder.visibility = View.GONE
-            playerView.visibility = View.GONE
-            imageView.visibility = View.VISIBLE
-            imageView.setImageURI(uri)
-        } else {
-            showCastReadyState("फोन वीडियो", uri.toString(), isTeraBox = false)
         }
     }
 
-    private fun stopVideo() {
-        player?.stop()
+    private fun toggleAspectRatio(btn: Button) {
+        val modes = listOf(
+            AspectRatioFrameLayout.RESIZE_MODE_FIT to "Fit",
+            AspectRatioFrameLayout.RESIZE_MODE_FILL to "Stretch",
+            AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "Crop"
+        )
+        currentResizeIndex = (currentResizeIndex + 1) % modes.size
+        playerView.resizeMode = modes[currentResizeIndex].first; btn.text = modes[currentResizeIndex].second
     }
 
-    private fun openCastSettings() {
-        try {
-            startActivity(Intent(Settings.ACTION_CAST_SETTINGS))
-        } catch (e: Exception) {
-            Toast.makeText(this, "फोन की Cast / Smart View सेटिंग खोलें", Toast.LENGTH_SHORT).show()
+    private val hideRun = Runnable {
+        if (!isTouchLocked && playerContainer.visibility == View.VISIBLE) {
+            topControls.visibility = View.GONE; centerControls.visibility = View.GONE; bottomControls.visibility = View.GONE
         }
     }
 
-    private fun isTeraBoxUrl(url: String): Boolean {
-        val lower = url.lowercase()
-        return lower.contains("terabox") || lower.contains("1024tera") || lower.contains("terasharelink")
+    private fun toggleControls() {
+        val show = topControls.visibility != View.VISIBLE
+        val v = if (show) View.VISIBLE else View.GONE
+        topControls.visibility = v; centerControls.visibility = v; bottomControls.visibility = v
+        if (show) scheduleHideControls()
     }
 
-    private fun convertGoogleDriveUrl(url: String): String {
-        val match = Regex("/d/([a-zA-Z0-9_-]+)").find(url)
-        return if (match != null) {
-            "https://drive.google.com/uc?export=download&id=${match.groupValues[1]}"
-        } else {
-            url
-        }
+    private fun scheduleHideControls() { handler.removeCallbacks(hideRun); handler.postDelayed(hideRun, 3500) }
+
+    private fun closePlayer() {
+        handler.removeCallbacks(tickSeek); handler.removeCallbacks(hideRun)
+        exoPlayer?.release(); exoPlayer = null
+        playerContainer.visibility = View.GONE; homeContainer.visibility = View.VISIBLE
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 
-    override fun onStop() {
-        super.onStop()
-        player?.pause()
-    }
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
     override fun onDestroy() {
         super.onDestroy()
-        player?.release()
-        player = null
+        handler.removeCallbacksAndMessages(null)
+        exoPlayer?.release(); proxyServer.stop(); bg.shutdownNow()
     }
 }
