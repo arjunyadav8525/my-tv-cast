@@ -1048,6 +1048,30 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
         }
         box.addView(etName); box.addView(etSub); box.addView(tbSt); box.addView(btnTb); box.addView(btnLang)
+        val btnGDrive = TextView(this).apply {
+        text = if (prefs.getString("gdrive_oauth_token", null).isNullOrBlank()) "Google Drive Login (Token)" else "Google Drive Connected (Tap to Edit)"
+        setTextColor(Color.WHITE); setBackgroundColor(Color.parseColor("#1D4ED8"))
+        gravity = Gravity.CENTER; textSize = 13f; setTypeface(null, android.graphics.Typeface.BOLD)
+        setPadding(dp(10), dp(10), dp(10), dp(10))
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+        setOnClickListener {
+            val input = EditText(this@MainActivity).apply {
+                hint = "Paste Google Drive OAuth Bearer token (or blank to clear)"
+                setText(prefs.getString("gdrive_oauth_token", "") ?: "")
+            }
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Google Drive Account")
+                .setView(input)
+                .setPositiveButton("Save") { _, _ ->
+                    val tok = input.text.toString().trim().removePrefix("Bearer ").trim().ifBlank { null }
+                    prefs.edit().putString("gdrive_oauth_token", tok).apply()
+                    CloudResolver.gdriveAccessToken = tok
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+    }
+    box.addView(btnGDrive)
         val dlg = AlertDialog.Builder(this).setTitle("Profile & TeraBox").setView(box)
             .setPositiveButton("Save") { _, _ ->
                 prefs.edit().putString("profile_name", etName.text.toString().trim().ifEmpty { "Arjun" })

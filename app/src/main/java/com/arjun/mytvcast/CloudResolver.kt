@@ -10,6 +10,7 @@ import java.util.regex.Pattern
 
 object CloudResolver {
     private val gdriveCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, ResolvedMedia>>()
+    @Volatile var gdriveAccessToken: String? = null
     const val DEFAULT_TB_NDUS = "ndus=Yzop_L9peHuite5eQAl71w4rDsAG3d4AgynPM0W0"
 
     fun detectMedia(nameOrUrl: String, contentType: String = ""): Pair<String, String> {
@@ -106,7 +107,7 @@ object CloudResolver {
             if (html.contains("Quota exceeded", ignoreCase = true) ||
                 html.contains("too many users have viewed or downloaded", ignoreCase = true)
             ) {
-                throw IllegalStateException("Google Drive download quota full hai. Baad mein try karein.")
+                throw IllegalStateException("Google Drive quota limit hit hua (fallback/login try karein).")
             }
 
             val confirm = findRegex(html, "name=\"confirm\"\\s+value=\"([^\"]+)\"")
