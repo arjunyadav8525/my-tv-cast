@@ -105,7 +105,7 @@ object DlnaCaster {
         val upnpCls = when (mediaKind) {
             "image" -> "object.item.imageItem.photo"
             "audio" -> "object.item.audioItem.musicTrack"
-            else -> "$upnpCls"
+            else -> "object.item.videoItem"
         }
         val mime = mimeType.ifBlank { if (mediaKind == "image") "image/jpeg" else if (mediaKind == "audio") "audio/mpeg" else "video/mp4" }
         val flags = if (mediaKind == "image") "DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=00D00000000000000000000000000000"
@@ -115,7 +115,7 @@ object DlnaCaster {
 <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>
 <u:SetAVTransportURI xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><InstanceID>0</InstanceID>
 <CurrentURI>$u</CurrentURI>
-<CurrentURIMetaData>&lt;DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"&gt;&lt;item id="0" parentID="-1" restricted="1"&gt;&lt;dc:title&gt;$t&lt;/dc:title&gt;&lt;upnp:class&gt;object.item.videoItem&lt;/upnp:class&gt;&lt;res protocolInfo="$proto"&gt;$u&lt;/res&gt;&lt;/item&gt;&lt;/DIDL-Lite&gt;</CurrentURIMetaData>
+<CurrentURIMetaData>&lt;DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"&gt;&lt;item id="0" parentID="-1" restricted="1"&gt;&lt;dc:title&gt;$t&lt;/dc:title&gt;&lt;upnp:class&gt;$upnpCls&lt;/upnp:class&gt;&lt;res protocolInfo="$proto"&gt;$u&lt;/res&gt;&lt;/item&gt;&lt;/DIDL-Lite&gt;</CurrentURIMetaData>
 </u:SetAVTransportURI></s:Body></s:Envelope>"""
         val playBody = """<?xml version="1.0" encoding="utf-8"?>
 <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>
