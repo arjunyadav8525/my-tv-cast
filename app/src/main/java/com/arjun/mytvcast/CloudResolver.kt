@@ -9,6 +9,7 @@ import java.net.URLEncoder
 import java.util.regex.Pattern
 
 object CloudResolver {
+    private val gdriveCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, ResolvedMedia>>()
     const val DEFAULT_TB_NDUS = "ndus=Yzop_L9peHuite5eQAl71w4rDsAG3d4AgynPM0W0"
 
     fun detectMedia(nameOrUrl: String, contentType: String = ""): Pair<String, String> {
@@ -64,6 +65,7 @@ object CloudResolver {
     private fun resolveGoogleDrive(url: String): ResolvedMedia {
         val fileId = extractDriveFileId(url)
             ?: throw IllegalArgumentException("Google Drive File ID nahi mila.")
+        gdriveCache[fileId]?.let { (ts, m) -> if (System.currentTimeMillis() - ts < 900_000L) return m }
         val gdriveUa = "Mozilla/5.0"
         val base = "https://drive.usercontent.google.com/download?id=${enc(fileId)}&export=download&confirm=t"
         val conn = (URL(base).openConnection() as HttpURLConnection).apply {
@@ -72,6 +74,7 @@ object CloudResolver {
             readTimeout = 15000
             setRequestProperty("User-Agent", gdriveUa)
             setRequestProperty("Accept-Encoding", "identity")
+            setRequestProperty("Range", "bytes=0-0")
         }
         try {
             val code = conn.responseCode
@@ -92,7 +95,9 @@ object CloudResolver {
             val cType = conn.contentType ?: ""
             if (!cType.contains("text/html", ignoreCase = true)) {
                 val (k, m) = detectMedia(finalUrl, cType)
-                return ResolvedMedia(finalUrl, "GDrive ($fileId)", setCookies, gdriveUa, k, m)
+                val rm = ResolvedMedia(finalUrl, "GDrive ($fileId)", setCookies, gdriveUa, k, m)
+                gdriveCache[fileId] = System.currentTimeMillis() to rm
+                return rm
             }
 
             val html = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
@@ -111,12 +116,14 @@ object CloudResolver {
             val at = findRegex(html, "name=\"at\"\\s+value=\"([^\"]+)\"")
             val extra = (if (uuid != null) "&uuid=${enc(uuid)}" else "") +
                 (if (at != null) "&at=${enc(at)}" else "")
-            return ResolvedMedia(
+            val rm = ResolvedMedia(
                 "https://drive.usercontent.google.com/download?id=${enc(fileId)}&export=download&confirm=${enc(confirm)}$extra",
                 "GDrive ($fileId)",
                 cookie = setCookies,
                 userAgent = gdriveUa
             )
+            gdriveCache[fileId] = System.currentTimeMillis() to rm
+            return rm
         } finally {
             conn.disconnect()
         }
@@ -148,62 +155,53 @@ object CloudResolver {
         return fetchTeraBox(url, DEFAULT_TB_NDUS)
     }
 
+    private fun httpGet(u: String, ck: String, ua: String, ref: String): String {
+        val c = (URL(u).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = true; connectTimeout = 15000; readTimeout = 15000
+            setRequestProperty("User-Agent", ua); setRequestProperty("Accept-Encoding", "identity")
+            setRequestProperty("Referer", ref)
+            if (ck.isNotBlank()) setRequestProperty("Cookie", ck)
+        }
+        return try {
+            val code = c.responseCode
+            val st = if (code in 200..299) c.inputStream else c.errorStream
+            val txt = st?.let { BufferedReader(InputStreamReader(it)).use { r -> r.readText() } } ?: ""
+            if (code !in 200..299) throw IllegalStateException("TeraBox HTTP $code")
+            txt
+        } finally { c.disconnect() }
+    }
+
     private fun fetchTeraBox(url: String, cookie: String): ResolvedMedia {
-        val tbUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-        val trimmedCookie = cookie.trim()
-        val formattedCookie = when {
-            trimmedCookie.isBlank() -> ""
-            trimmedCookie.contains("=") -> trimmedCookie
-            else -> "ndus=$trimmedCookie"
+        val tbUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36"
+        val tc = cookie.trim()
+        val ck = when { tc.isBlank() -> ""; tc.contains("=") -> tc; else -> "ndus=$tc" }
+        val surl = when {
+            url.contains("/s/") -> url.substringAfter("/s/").substringBefore("?").substringBefore("/").trim()
+            url.contains("surl=") -> url.substringAfter("surl=").substringBefore("&").trim()
+            else -> return ResolvedMedia(url, "TeraBox Direct", ck.ifBlank { null }, tbUa)
         }
-        if (!url.contains("/s/")) {
-            return ResolvedMedia(url, "TeraBox Direct", formattedCookie.ifBlank { null }, tbUa)
-        }
-        val shortUrl = url.substringAfter("/s/").substringBefore("?").substringBefore("/").trim()
-        val apiUrl = "https://www.1024terabox.com/share/list?app_id=250528&shorturl=${enc(shortUrl)}&root=1"
-        val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15000
-            readTimeout = 15000
-            setRequestProperty("User-Agent", tbUa)
-            setRequestProperty("Accept-Encoding", "identity")
-            setRequestProperty("Referer", "https://www.1024terabox.com/")
-            if (formattedCookie.isNotBlank()) setRequestProperty("Cookie", formattedCookie)
-        }
-        val body = try {
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.let { BufferedReader(InputStreamReader(it)).use { r -> r.readText() } } ?: ""
-            if (code !in 200..299) {
-                throw IllegalStateException("TeraBox API error HTTP $code.")
-            }
-            text
-        } finally {
-            conn.disconnect()
-        }
-        val json = JSONObject(body)
+        val short = if (surl.startsWith("1") && surl.length > 5) surl.substring(1) else surl
+        val ref = "https://dm.1024terabox.com/sharing/link?surl=${enc(short)}"
+        val html = httpGet("https://dm.1024terabox.com/s/${enc(surl)}", ck, tbUa, ref)
+        val jt = findRegex(html, "fn%28%22([A-Fa-f0-9]+)%22%29") ?: findRegex(html, "\"jsToken\"\\s*:\\s*\"([^\"]+)\"") ?: ""
+        val api = "https://dm.1024terabox.com/share/list?app_id=250528&web=1&channel=dubox&clienttype=0&jsToken=${enc(jt)}&shorturl=${enc(short)}&root=1"
+        val json = JSONObject(httpGet(api, ck, tbUa, ref))
         val errno = json.optInt("errno", 0)
         val list = json.optJSONArray("list")
-        if (list == null || list.length() == 0) {
-            throw IllegalStateException("TeraBox video nahi mili (errno=$errno). Sahi ndus cookie daalkar try karein.")
-        }
+        if (list == null || list.length() == 0) throw IllegalStateException("TeraBox video nahi mili (errno=$errno).")
         var chosen: JSONObject? = null
         for (i in 0 until list.length()) {
-            val item = list.optJSONObject(i) ?: continue
-            if (item.optInt("isdir", 0) == 0 && item.optString("dlink").isNotBlank()) {
-                chosen = item
-                break
-            }
+            val it = list.optJSONObject(i) ?: continue
+            if (it.optInt("isdir", 0) == 0 && it.optString("dlink").isNotBlank()) { chosen = it; break }
         }
         val first = chosen ?: list.getJSONObject(0)
         val dlink = first.optString("dlink")
         if (dlink.isBlank()) {
-            if (first.optInt("isdir", 0) == 1) {
-                throw IllegalStateException("Yeh TeraBox folder link hai. Video file ka direct share link dalein.")
-            }
-            throw IllegalStateException("TeraBox dlink khali hai (errno=$errno). Cookie (ndus=...) check karein.")
+            if (first.optInt("isdir", 0) == 1) throw IllegalStateException("Yeh TeraBox folder link hai. Video file ka link dalein.")
+            throw IllegalStateException("TeraBox dlink nahi mila (errno=$errno).")
         }
         val name = first.optString("server_filename", "TeraBox Video")
         val (k, m) = detectMedia(name)
-        return ResolvedMedia(dlink, name, formattedCookie.ifBlank { null }, tbUa, k, m)
+        return ResolvedMedia(dlink, name, ck.ifBlank { null }, tbUa, k, m)
     }
 }

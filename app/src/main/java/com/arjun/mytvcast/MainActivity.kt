@@ -259,6 +259,7 @@ class MainActivity : AppCompatActivity() {
             androidx.core.view.ViewCompat.requestApplyInsets(v)
         }
         applySafeInsets(homeContainer)
+        initLanguageAndPermissions()
         applySafeInsets(findViewById(R.id.navDrawer))
         setupPlayerClicks()
         setupPlayerGestures()
@@ -1039,7 +1040,14 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE); setBackgroundColor(Color.parseColor(if (hasTb) "#B91C1C" else "#0891B2"))
             gravity = Gravity.CENTER; textSize = 13f; setTypeface(null, android.graphics.Typeface.BOLD); setPadding(dp(10), dp(10), dp(10), dp(10))
         }
-        box.addView(etName); box.addView(etSub); box.addView(tbSt); box.addView(btnTb)
+        val btnLang = TextView(this).apply {
+            text = LangManager.t(currentLang(), "change_lang")
+            setTextColor(Color.WHITE); setBackgroundColor(Color.parseColor("#334155"))
+            gravity = Gravity.CENTER; textSize = 13f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+        }
+        box.addView(etName); box.addView(etSub); box.addView(tbSt); box.addView(btnTb); box.addView(btnLang)
         val dlg = AlertDialog.Builder(this).setTitle("Profile & TeraBox").setView(box)
             .setPositiveButton("Save") { _, _ ->
                 prefs.edit().putString("profile_name", etName.text.toString().trim().ifEmpty { "Arjun" })
@@ -1054,6 +1062,7 @@ class MainActivity : AppCompatActivity() {
                 toast("TeraBox logout! Wapas default key par chalega")
             } else openTeraBoxLoginDialog()
         }
+        btnLang.setOnClickListener { dlg.dismiss(); showLanguageDialog(false) }
         dlg.show()
     }
 
@@ -1061,7 +1070,7 @@ class MainActivity : AppCompatActivity() {
         val cm = android.webkit.CookieManager.getInstance(); cm.setAcceptCookie(true)
         var dlgRef: AlertDialog? = null
         fun checkCk(): Boolean {
-            for (u in listOf("https://www.1024terabox.com", "https://1024terabox.com", "https://dm.1024terabox.com")) {
+            for (u in listOf("https://www.1024terabox.com", "https://1024terabox.com", "https://dm.1024terabox.com", "https://www.terabox.com", "https://www.terabox.app")) {
                 val m = Regex("ndus=([^;\\s]+)").find(cm.getCookie(u) ?: continue)
                 if (m != null && m.groupValues[1].isNotBlank()) {
                     prefs.edit().putString("user_tb_ndus", "ndus=${m.groupValues[1]}").apply()
@@ -1074,11 +1083,14 @@ class MainActivity : AppCompatActivity() {
         val wv = android.webkit.WebView(this).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(460))
             settings.javaScriptEnabled = true; settings.domStorageEnabled = true
+            settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+            settings.useWideViewPort = true; settings.loadWithOverviewMode = true
+            settings.builtInZoomControls = true; settings.displayZoomControls = false
             cm.setAcceptThirdPartyCookies(this, true)
             webViewClient = object : android.webkit.WebViewClient() {
                 override fun onPageFinished(view: android.webkit.WebView?, url: String?) { checkCk() }
             }
-            loadUrl("https://www.1024terabox.com/")
+            loadUrl("https://www.1024terabox.com/main")
         }
         val dlg = AlertDialog.Builder(this).setTitle("TeraBox Login (Auto Save)").setView(wv)
             .setPositiveButton("Done / Check", null).setNegativeButton("Cancel", null).create()
@@ -1233,4 +1245,64 @@ class MainActivity : AppCompatActivity() {
         proxyServer.stop()
         bg.shutdownNow()
     }
+
+    private fun currentLang(): String = prefs.getString("app_lang", "hinglish") ?: "hinglish"
+
+    private fun applyAppLanguage(code: String) {
+        prefs.edit().putString("app_lang", code).apply()
+        LangManager.applyToTree(findViewById(android.R.id.content), code)
+    }
+
+    private fun initLanguageAndPermissions() {
+        val saved = prefs.getString("app_lang", null)
+        if (saved.isNullOrBlank()) {
+            showLanguageDialog(true)
+        } else {
+            LangManager.applyToTree(findViewById(android.R.id.content), saved)
+            requestAppPermissionsIfNeeded()
+        }
+    }
+
+    private fun showLanguageDialog(firstRun: Boolean) {
+        val labels = LangManager.languages.map { it.label }.toTypedArray()
+        val curIdx = LangManager.languages.indexOfFirst { it.code == currentLang() }.coerceAtLeast(0)
+        val b = AlertDialog.Builder(this)
+            .setTitle(LangManager.t(currentLang(), "pick_lang"))
+            .setSingleChoiceItems(labels, curIdx) { d, which ->
+                val chosen = LangManager.languages[which].code
+                applyAppLanguage(chosen)
+                d.dismiss()
+                if (firstRun) requestAppPermissionsIfNeeded()
+            }
+        if (firstRun) b.setCancelable(false) else b.setNegativeButton("Cancel", null)
+        b.show()
+    }
+
+    private fun requestAppPermissionsIfNeeded() {
+        val need = mutableListOf<String>()
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            need.add(android.Manifest.permission.POST_NOTIFICATIONS)
+            need.add(android.Manifest.permission.READ_MEDIA_VIDEO)
+            need.add(android.Manifest.permission.READ_MEDIA_IMAGES)
+            need.add(android.Manifest.permission.READ_MEDIA_AUDIO)
+            need.add(android.Manifest.permission.NEARBY_WIFI_DEVICES)
+        } else {
+            need.add(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        val missing = need.filter {
+            androidx.core.content.ContextCompat.checkSelfPermission(this, it) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty() || prefs.getBoolean("perms_asked_v22", false)) return
+        prefs.edit().putBoolean("perms_asked_v22", true).apply()
+        val lg = currentLang()
+        AlertDialog.Builder(this)
+            .setTitle(LangManager.t(lg, "perm_title"))
+            .setMessage(LangManager.t(lg, "perm_msg"))
+            .setPositiveButton(LangManager.t(lg, "allow")) { _, _ ->
+                androidx.core.app.ActivityCompat.requestPermissions(this, missing.toTypedArray(), 202)
+            }
+            .setNegativeButton(LangManager.t(lg, "later"), null)
+            .show()
+    }
+
 }
