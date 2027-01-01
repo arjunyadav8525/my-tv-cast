@@ -769,7 +769,7 @@ class MainActivity : AppCompatActivity() {
             scanLabel.text = "Scanning Wi-Fi for Samsung / DLNA TV..."
             listBox.removeAllViews()
             bg.execute {
-                val devices = DlnaCaster.discoverTvDevices()
+                val devices = DlnaCaster.discoverTvDevices(applicationContext)
                 runOnUiThread {
                     if (!dialog.isShowing) return@runOnUiThread
                     pb.visibility = View.GONE
