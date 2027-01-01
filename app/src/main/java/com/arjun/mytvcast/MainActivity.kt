@@ -1329,4 +1329,18 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+
+    // HLS_QUALITY_SWITCH_V27
+    private fun applyHlsQuality(player: androidx.media3.exoplayer.ExoPlayer?, maxHeight: Int?) {
+        player ?: return
+        val b = player.trackSelectionParameters.buildUpon()
+        if (maxHeight == null) {
+            b.clearVideoSizeConstraints()
+        } else {
+            b.setMaxVideoSizeSd()
+            b.setMaxVideoHeight(maxHeight)
+        }
+        player.trackSelectionParameters = b.build()
+    }
+
 }
