@@ -82,12 +82,12 @@ object AppUpdater {
                 activity.runOnUiThread {
                     if (activity.isFinishing) return@runOnUiThread
                     val msg = buildString {
-                        append("Naya update v$latest aa gaya hai (Current: v$curVer).
-
-")
-                        if (notes.isNotBlank()) append("$notes
-
-")
+                        appendLine("Naya update v$latest aa gaya hai (Current: v$curVer).")
+                        appendLine()
+                        if (notes.isNotBlank()) {
+                            appendLine(notes)
+                            appendLine()
+                        }
                         append("Kya app ke andar hi download karke install karna hai?")
                     }
                     AlertDialog.Builder(activity)
