@@ -240,6 +240,27 @@ class MainActivity : AppCompatActivity() {
         toast("Sleep timer khatam: Video paused")
     }
 
+    private val cloudDocLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try { contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+        val name = getFileNameFromUri(uri); val (kind, mime) = CloudResolver.detectMedia(name, contentResolver.getType(uri) ?: "")
+        proxyServer.localUri = uri; proxyServer.contentResolver = contentResolver; proxyServer.targetUrl = null
+        proxyServer.targetCookie = null; proxyServer.targetReferer = null; proxyServer.targetAuthHeader = null
+        proxyServer.currentTitle = name; proxyServer.currentMediaKind = kind; proxyServer.currentMimeType = mime; proxyServer.markUpdated()
+        val pUrl = proxyServer.start(); tvStreamUrl = proxyServer.getTvUrl(); currentTitle = name; currentMediaKind = kind; currentMimeType = mime
+        android.app.AlertDialog.Builder(this).setTitle(name).setMessage("Cloud file ready hai. Kahan play karna hai?")
+            .setPositiveButton("Play on Phone") { _, _ -> if (kind == "image") openPhotoViewer(uri, null, name) else openExoPlayer(pUrl, name) }
+            .setNeutralButton("Cast to TV") { _, _ -> handoffToTv() }.setNegativeButton("Cancel", null).show()
+    }
+    private fun playFromCloudBrowser(t: String, u: String, ck: String, ref: String, auth: String, kind: String, mime: String, castOnly: Boolean) {
+        proxyServer.localUri = null; proxyServer.targetUrl = u; proxyServer.targetCookie = ck.ifBlank { null }
+        proxyServer.targetUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36"
+        proxyServer.targetReferer = ref.ifBlank { null }; proxyServer.targetAuthHeader = auth.ifBlank { null }
+        proxyServer.currentTitle = t; proxyServer.currentMediaKind = kind; proxyServer.currentMimeType = mime; proxyServer.markUpdated()
+        val pUrl = proxyServer.start(); tvStreamUrl = proxyServer.getTvUrl(); currentTitle = t; currentMediaKind = kind; currentMimeType = mime
+        statusText.text = "Ready: $t"
+        if (castOnly) handoffToTv() else if (kind == "image") openPhotoViewer(null, pUrl, t) else openExoPlayer(pUrl, t)
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -339,6 +360,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupDrawerClicks() {
+        findViewById<android.view.View>(R.id.navCloudFolders)?.setOnClickListener {
+            drawerLayout.closeDrawers()
+            CloudBrowser.open(this, prefs.getString("user_tb_ndus", "")?.trim().orEmpty(),
+                { t, u, ck, ref, auth, kd, mm, co -> playFromCloudBrowser(t, u, ck, ref, auth, kd, mm, co) },
+                { cloudDocLauncher.launch(arrayOf("video/*", "audio/*", "image/*")) },
+                { openTeraBoxLoginDialog() }
+            )
+        }
         findViewById<android.view.View>(R.id.navCheckUpdates)?.setOnClickListener { v ->
             var p = v.parent
             while (p != null) {
@@ -940,7 +969,14 @@ class MainActivity : AppCompatActivity() {
         bg.execute {
             val ok = DlnaCaster.castAndPlay(dev, url, currentTitle, posSec, currentMediaKind, currentMimeType)
             runOnUiThread {
-                if (ok) toast("${dev.name} par chal gaya!") else {
+                if (ok) {
+                    toast("${dev.name} par chal gaya!")
+                    exoPlayer?.stop(); exoPlayer?.release(); exoPlayer = null
+                    playerContainer.visibility = android.view.View.GONE; homeContainer.visibility = android.view.View.VISIBLE
+                    drawerLayout.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_UNLOCKED)
+                    setFullscreen(false); window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    TvRemoteDialog.show(this@MainActivity, dev, currentTitle) { connectedTv = null; updateCastIcons() }
+                } else {
                     toast("Cast fail hua. Dobara TV select karein.")
                     connectedTv = null
                     updateCastIcons()
@@ -1275,6 +1311,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        TvRemoteDialog.releaseWakeLock()
         super.onDestroy()
         handler.removeCallbacksAndMessages(null)
         exoPlayer?.release()

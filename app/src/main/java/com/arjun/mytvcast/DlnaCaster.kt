@@ -152,4 +152,26 @@ object DlnaCaster {
 
     private fun escapeXml(s: String): String =
         s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+    private fun soapEnv(svc: String, inner: String) = """<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>$inner</s:Body></s:Envelope>"""
+    fun play(d: TvDevice) = sendSoap(d.controlUrl, "\"urn:schemas-upnp-org:service:AVTransport:1#Play\"", soapEnv("", "<u:Play xmlns:u=\"urn:schemas-upnp-org:service:AVTransport:1\"><InstanceID>0</InstanceID><Speed>1</Speed></u:Play>"))
+    fun pause(device: TvDevice) = sendSoap(device.controlUrl, "\"urn:schemas-upnp-org:service:AVTransport:1#Pause\"", soapEnv("", "<u:Pause xmlns:u=\"urn:schemas-upnp-org:service:AVTransport:1\"><InstanceID>0</InstanceID></u:Pause>"))
+    fun stop(d: TvDevice) = sendSoap(d.controlUrl, "\"urn:schemas-upnp-org:service:AVTransport:1#Stop\"", soapEnv("", "<u:Stop xmlns:u=\"urn:schemas-upnp-org:service:AVTransport:1\"><InstanceID>0</InstanceID></u:Stop>"))
+    fun seek(d: TvDevice, sec: Long): Boolean {
+        val s = sec.coerceAtLeast(0L); val t = String.format(java.util.Locale.US, "%02d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
+        return sendSoap(d.controlUrl, "\"urn:schemas-upnp-org:service:AVTransport:1#Seek\"", soapEnv("", "<u:Seek xmlns:u=\"urn:schemas-upnp-org:service:AVTransport:1\"><InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>$t</Target></u:Seek>"))
+    }
+    fun getPositionInfo(d: TvDevice): Pair<Long, Long>? {
+        val body = soapEnv("", "<u:GetPositionInfo xmlns:u=\"urn:schemas-upnp-org:service:AVTransport:1\"><InstanceID>0</InstanceID></u:GetPositionInfo>")
+        val xml = try {
+            val c = (URL(d.controlUrl).openConnection() as HttpURLConnection).apply { requestMethod = "POST"; doOutput = true; connectTimeout = 4000; readTimeout = 4000; setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\""); setRequestProperty("SOAPACTION", "\"urn:schemas-upnp-org:service:AVTransport:1#GetPositionInfo\"") }
+            c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val r = if (c.responseCode in 200..299) c.inputStream.bufferedReader().use { it.readText() } else null; c.disconnect(); r
+        } catch (_: Exception) { null } ?: return null
+        fun hms(v: String): Long { val p = v.trim().split(":"); return if (p.size == 3) (p[0].toLongOrNull() ?: 0) * 3600 + (p[1].toLongOrNull() ?: 0) * 60 + (p[2].substringBefore(".").toLongOrNull() ?: 0) else 0L }
+        val rel = Regex("<RelTime>([^<]+)</RelTime>").find(xml)?.groupValues?.get(1) ?: return null
+        val dur = Regex("<TrackDuration>([^<]+)</TrackDuration>").find(xml)?.groupValues?.get(1) ?: "00:00:00"
+        return hms(rel) to hms(dur)
+    }
+
 }

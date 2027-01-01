@@ -1,4 +1,6 @@
 package com.arjun.mytvcast
+import java.net.URLEncoder
+import java.net.URLDecoder
 
 import android.content.ContentResolver
 import android.net.Uri
@@ -23,6 +25,8 @@ class LocalProxyServer(private val port: Int = 8999) {
     @Volatile var currentTitle: String = "My TV Cast"
     @Volatile var currentMediaKind: String = "video"
     @Volatile var currentMimeType: String = "video/mp4"
+    @Volatile var targetReferer: String? = null
+    @Volatile var targetAuthHeader: String? = null
     fun markUpdated() { mediaVersion.incrementAndGet() }
 
     @Volatile var targetUrl: String? = null
@@ -72,36 +76,54 @@ class LocalProxyServer(private val port: Int = 8999) {
         try { serverSocket?.close() } catch (_: Exception) {}
     }
 
-    private fun buildConnection(url: String, method: String, range: String?): HttpURLConnection {
+    private fun autoReferer(url: String): String? {
+        if (!targetReferer.isNullOrBlank()) return targetReferer
+        val u = url.lowercase()
+        return if (u.contains("terabox") || u.contains("1024tera") || u.contains("freeterabox") || u.contains("nephobox") || u.contains("dubox")) "https://www.1024terabox.com/" else null
+    }
+    private fun buildConnection(url: String, method: String, range: String?, ckOverride: String? = null): HttpURLConnection {
         return (URL(url).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = false
-            connectTimeout = 15000
-            readTimeout = 30000
-            requestMethod = method
-            setRequestProperty("User-Agent", targetUserAgent)
-            setRequestProperty("Accept-Encoding", "identity")
-            if (!targetCookie.isNullOrBlank()) setRequestProperty("Cookie", targetCookie)
+            instanceFollowRedirects = false; connectTimeout = 20000; readTimeout = 45000; requestMethod = method
+            val ua = if (targetUserAgent.isNullOrBlank()) "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36" else targetUserAgent
+            setRequestProperty("User-Agent", ua); setRequestProperty("Accept", "*/*"); setRequestProperty("Accept-Encoding", "identity"); setRequestProperty("Connection", "keep-alive")
+            autoReferer(url)?.let { setRequestProperty("Referer", it) }
+            targetAuthHeader?.takeIf { it.isNotBlank() }?.let { setRequestProperty("Authorization", it) }
+            val ck = if (!ckOverride.isNullOrBlank()) ckOverride else targetCookie
+            if (!ck.isNullOrBlank()) setRequestProperty("Cookie", ck)
             if (!range.isNullOrBlank()) setRequestProperty("Range", range)
         }
     }
-
-    private fun openWithRedirects(startUrl: String, method: String, range: String?): HttpURLConnection {
-        var current = startUrl
-        repeat(10) {
-            val conn = buildConnection(current, method, range)
-            val code = conn.responseCode
+    private fun openOnce(startUrl: String, method: String, range: String?): HttpURLConnection {
+        val jar = linkedMapOf<String, String>()
+        targetCookie?.split(";")?.forEach { p -> val i = p.indexOf('='); if (i > 0) jar[p.substring(0, i).trim()] = p.substring(i + 1).trim() }
+        var cur = startUrl
+        repeat(12) {
+            val ck = if (jar.isEmpty()) null else jar.entries.joinToString("; ") { "${it.key}=${it.value}" }
+            val c = buildConnection(cur, method, range, ck); val code = c.responseCode
+            c.headerFields["Set-Cookie"]?.forEach { h -> val kv = h.substringBefore(";").trim(); val i = kv.indexOf('='); if (i > 0) jar[kv.substring(0, i).trim()] = kv.substring(i + 1).trim() }
             if (code in listOf(301, 302, 303, 307, 308)) {
-                val loc = conn.getHeaderField("Location")
-                if (loc.isNullOrBlank()) return conn
-                conn.disconnect()
-                current = URL(URL(current), loc).toString()
-            } else {
-                return conn
+                val loc = c.getHeaderField("Location"); if (loc.isNullOrBlank()) return c
+                c.disconnect(); cur = URL(URL(cur), loc).toString()
+            } else return c
+        }
+        val ck = if (jar.isEmpty()) null else jar.entries.joinToString("; ") { "${it.key}=${it.value}" }
+        return buildConnection(cur, method, range, ck)
+    }
+    private fun openWithRedirects(startUrl: String, method: String, range: String?): HttpURLConnection {
+        var err: Exception? = null
+        repeat(2) { a ->
+            try {
+                val c = openOnce(startUrl, method, range)
+                if (method == "HEAD" && c.responseCode >= 400) { c.disconnect(); return openOnce(startUrl, "GET", "bytes=0-0") }
+                return c
+            } catch (e: Exception) {
+                err = e
+                if (method == "HEAD") try { return openOnce(startUrl, "GET", "bytes=0-0") } catch (_: Exception) {}
+                if (a == 0) try { Thread.sleep(400) } catch (_: Exception) {}
             }
         }
-        return buildConnection(current, method, range)
+        throw err ?: java.io.IOException("Upstream failed")
     }
-
     private fun reasonPhrase(code: Int, raw: String?): String {
         val clean = raw?.replace("\r", "")?.replace("\n", "")?.trim()
         if (!clean.isNullOrBlank()) return clean
@@ -227,48 +249,34 @@ class LocalProxyServer(private val port: Int = 8999) {
                     return
                 }
 
-                val remote = targetUrl ?: run {
-                    headersSent = true
-                    out.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n".toByteArray())
-                    out.flush()
-                    return
-                }
-                val activeConn = openWithRedirects(remote, if (isHead) "HEAD" else "GET", rangeHeader)
-                conn = activeConn
-
-                val code = activeConn.responseCode
-                val reason = reasonPhrase(code, activeConn.responseMessage)
-                val rawType = activeConn.contentType?.trim()
-                val cType = when {
-                    rawType.isNullOrBlank() -> currentMimeType.ifBlank { "video/mp4" }
-                    rawType.startsWith("application/octet-stream", ignoreCase = true) -> currentMimeType.ifBlank { "video/mp4" }
-                    else -> rawType
-                }
-                val cLen = activeConn.getHeaderField("Content-Length")
-                val cRange = activeConn.getHeaderField("Content-Range")
-                val sb = StringBuilder("HTTP/1.1 $code $reason\r\n")
-                sb.append("Content-Type: $cType\r\n")
-                sb.append("Accept-Ranges: bytes\r\n")
-                sb.append("Access-Control-Allow-Origin: *\r\n")
-                if (!cLen.isNullOrBlank()) sb.append("Content-Length: $cLen\r\n")
-                if (!cRange.isNullOrBlank()) sb.append("Content-Range: $cRange\r\n")
-                sb.append("Connection: close\r\n\r\n")
-                out.write(sb.toString().toByteArray())
-                out.flush()
-                headersSent = true
-
-                if (!isHead) {
-                    val stream = if (code in 200..299) activeConn.inputStream else activeConn.errorStream
-                    stream?.use { input ->
-                        val buf = ByteArray(64 * 1024)
-                        var n: Int
-                        while (input.read(buf).also { n = it } != -1) {
-                            out.write(buf, 0, n)
-                        }
-                        out.flush()
-                    }
-                }
-            } catch (e: Exception) {
+                val reqTarget = reqLine.split(" ").getOrNull(1) ?: "/"
+            val remote = if (path == "/p" && reqTarget.contains("u=")) URLDecoder.decode(reqTarget.substringAfter("u=").substringBefore("&"), "UTF-8")
+            else targetUrl ?: run { headersSent = true; out.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n".toByteArray()); out.flush(); return }
+            val activeConn = openWithRedirects(remote, if (isHead) "HEAD" else "GET", rangeHeader)
+            conn = activeConn; val code = activeConn.responseCode; val reason = reasonPhrase(code, activeConn.responseMessage)
+            val rawType = activeConn.contentType?.trim()
+            val cType = when { rawType.isNullOrBlank() -> currentMimeType.ifBlank { "video/mp4" }; rawType.startsWith("application/octet-stream", true) -> currentMimeType.ifBlank { "video/mp4" }; else -> rawType }
+            val isM3u8 = !isHead && code in 200..299 && (cType.contains("mpegurl", true) || remote.substringBefore("?").endsWith(".m3u8", true))
+            if (isM3u8) {
+                val base = activeConn.url.toString(); val txt = activeConn.inputStream.bufferedReader().use { it.readText() }
+                val rw = txt.lines().joinToString("\n") { ln -> val t = ln.trim(); when {
+                    t.isEmpty() -> ln
+                    t.startsWith("#") -> Regex("URI=\"([^\"]+)\"").replace(ln) { m -> "URI=\"/p?u=${URLEncoder.encode(URL(URL(base), m.groupValues[1]).toString(), "UTF-8")}\"" }
+                    else -> "/p?u=${URLEncoder.encode(URL(URL(base), t).toString(), "UTF-8")}"
+                } }.toByteArray(Charsets.UTF_8)
+                out.write("HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: ${rw.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                out.write(rw); out.flush(); headersSent = true; return
+            }
+            val cLen = activeConn.getHeaderField("Content-Length"); val cRange = activeConn.getHeaderField("Content-Range")
+            val sb = StringBuilder("HTTP/1.1 $code $reason\r\nContent-Type:$cType\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\n")
+            if (!cLen.isNullOrBlank()) sb.append("Content-Length: $cLen\r\n")
+            if (!cRange.isNullOrBlank()) sb.append("Content-Range: $cRange\r\n")
+            sb.append("Connection: close\r\n\r\n"); out.write(sb.toString().toByteArray()); out.flush(); headersSent = true
+            if (!isHead) {
+                val st = if (code in 200..299) activeConn.inputStream else activeConn.errorStream
+                st?.use { inp -> val buf = ByteArray(65536); var n: Int; while (inp.read(buf).also { n = it } != -1) out.write(buf, 0, n); out.flush() }
+            }
+        } catch (e: Exception) {
                 if (!headersSent) {
                     try {
                         val msg = (e.message ?: "Proxy error").toByteArray()

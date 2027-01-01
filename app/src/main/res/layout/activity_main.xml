@@ -492,6 +492,7 @@
                 <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_folder"/>
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:text="Phone Files" android:textColor="#FFFFFF" android:textSize="14sp"/>
             </LinearLayout>
+            <LinearLayout android:id="@+id/navCloudFolders" android:layout_width="match_parent" android:layout_height="46dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp"><ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_folder"/><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:text="Cloud Folders (Browse)" android:textColor="#FFFFFF" android:textSize="14sp"/></LinearLayout>
 
             <LinearLayout android:id="@+id/navRecentMedia" android:layout_width="match_parent" android:layout_height="46dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp">
                 <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_history"/>
