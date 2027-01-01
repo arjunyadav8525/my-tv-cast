@@ -74,7 +74,6 @@ object CloudResolver {
             readTimeout = 15000
             setRequestProperty("User-Agent", gdriveUa)
             setRequestProperty("Accept-Encoding", "identity")
-            setRequestProperty("Range", "bytes=0-0")
         }
         try {
             val code = conn.responseCode
