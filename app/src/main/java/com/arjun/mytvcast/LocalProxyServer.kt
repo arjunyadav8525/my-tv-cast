@@ -57,16 +57,15 @@ class LocalProxyServer(private val port: Int = 8999) {
     }
 
     private fun getMediaPath(): String {
-        val ext = when {
-            currentMimeType.contains("png", true) -> "png"
-            currentMimeType.contains("webp", true) -> "webp"
-            currentMimeType.contains("gif", true) -> "gif"
-            currentMediaKind == "image" -> "jpg"
-            currentMimeType.contains("wav", true) -> "wav"
-            currentMimeType.contains("mpeg", true) || currentMediaKind == "audio" -> "mp3"
-            else -> "mp4"
+        val v = mediaVersion.get()
+        val u = targetUrl?.lowercase() ?: ""
+        val m = currentMimeType.lowercase()
+        return when {
+            m.contains("mpegurl") || u.contains(".m3u8") || u.contains("/share/streaming") || u.contains("type=m3u8") -> "stream_$v.m3u8"
+            currentMediaKind == "image" -> "img_$v.jpg"
+            currentMediaKind == "audio" -> "aud_$v.mp3"
+            else -> "vid_$v.mp4"
         }
-        return "media_${mediaVersion.get()}.$ext"
     }
     fun getTvUrl(): String = "http://${getLanIp()}:$port/${getMediaPath()}"
     fun getBrowserUrl(): String = "http://${getLanIp()}:$port/tv"
@@ -83,7 +82,7 @@ class LocalProxyServer(private val port: Int = 8999) {
     }
     private fun buildConnection(url: String, method: String, range: String?, ckOverride: String? = null): HttpURLConnection {
         return (URL(url).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = false; connectTimeout = 20000; readTimeout = 45000; requestMethod = method
+            instanceFollowRedirects = false; connectTimeout = 12000; readTimeout = 20000; requestMethod = method
             val ua = if (targetUserAgent.isNullOrBlank()) "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36" else targetUserAgent
             setRequestProperty("User-Agent", ua); setRequestProperty("Accept", "*/*"); setRequestProperty("Accept-Encoding", "identity"); setRequestProperty("Connection", "keep-alive")
             autoReferer(url)?.let { setRequestProperty("Referer", it) }
@@ -96,10 +95,10 @@ class LocalProxyServer(private val port: Int = 8999) {
     private fun openOnce(startUrl: String, method: String, range: String?): HttpURLConnection {
         val jar = linkedMapOf<String, String>()
         targetCookie?.split(";")?.forEach { p -> val i = p.indexOf('='); if (i > 0) jar[p.substring(0, i).trim()] = p.substring(i + 1).trim() }
-        var cur = startUrl
+        var cur = startUrl; val stickyRef = autoReferer(startUrl)
         repeat(12) {
             val ck = if (jar.isEmpty()) null else jar.entries.joinToString("; ") { "${it.key}=${it.value}" }
-            val c = buildConnection(cur, method, range, ck); val code = c.responseCode
+            val c = buildConnection(cur, method, range, ck).apply { if (!stickyRef.isNullOrBlank()) setRequestProperty("Referer", stickyRef) }; val code = c.responseCode
             c.headerFields["Set-Cookie"]?.forEach { h -> val kv = h.substringBefore(";").trim(); val i = kv.indexOf('='); if (i > 0) jar[kv.substring(0, i).trim()] = kv.substring(i + 1).trim() }
             if (code in listOf(301, 302, 303, 307, 308)) {
                 val loc = c.getHeaderField("Location"); if (loc.isNullOrBlank()) return c
@@ -221,10 +220,13 @@ class LocalProxyServer(private val port: Int = 8999) {
                 val reader = BufferedReader(InputStreamReader(s.getInputStream()))
                 val reqLine = reader.readLine() ?: return
                 var rangeHeader: String? = null
+            var hostHeader: String? = null
                 var line: String?
                 while (reader.readLine().also { line = it } != null && line!!.isNotEmpty()) {
                     if (line!!.startsWith("Range:", ignoreCase = true)) {
                         rangeHeader = line!!.substringAfter(":").trim()
+                } else if (line!!.startsWith("Host:", ignoreCase = true)) {
+                    hostHeader = line!!.substringAfter(":").trim()
                     }
                 }
                 val isHead = reqLine.startsWith("HEAD", ignoreCase = true)
@@ -256,13 +258,14 @@ class LocalProxyServer(private val port: Int = 8999) {
             conn = activeConn; val code = activeConn.responseCode; val reason = reasonPhrase(code, activeConn.responseMessage)
             val rawType = activeConn.contentType?.trim()
             val cType = when { rawType.isNullOrBlank() -> currentMimeType.ifBlank { "video/mp4" }; rawType.startsWith("application/octet-stream", true) -> currentMimeType.ifBlank { "video/mp4" }; else -> rawType }
-            val isM3u8 = !isHead && code in 200..299 && (cType.contains("mpegurl", true) || remote.substringBefore("?").endsWith(".m3u8", true))
+            val isM3u8 = !isHead && code in 200..299 && (cType.contains("mpegurl", true) || (remote.substringBefore("?").endsWith(".m3u8", true) || remote.contains("/share/streaming", true) || remote.contains("type=m3u8", true)))
             if (isM3u8) {
                 val base = activeConn.url.toString(); val txt = activeConn.inputStream.bufferedReader().use { it.readText() }
+                val baseProxy = "http://${hostHeader ?: "${getLanIp()}:$port"}"
                 val rw = txt.lines().joinToString("\n") { ln -> val t = ln.trim(); when {
                     t.isEmpty() -> ln
-                    t.startsWith("#") -> Regex("URI=\"([^\"]+)\"").replace(ln) { m -> "URI=\"/p?u=${URLEncoder.encode(URL(URL(base), m.groupValues[1]).toString(), "UTF-8")}\"" }
-                    else -> "/p?u=${URLEncoder.encode(URL(URL(base), t).toString(), "UTF-8")}"
+                    t.startsWith("#") -> Regex("URI=\"([^\"]+)\"").replace(ln) { m -> "URI=\"$baseProxy/p?u=${URLEncoder.encode(URL(URL(base), m.groupValues[1]).toString(), "UTF-8")}\"" }
+                    else -> "$baseProxy/p?u=${URLEncoder.encode(URL(URL(base), t).toString(), "UTF-8")}"
                 } }.toByteArray(Charsets.UTF_8)
                 out.write("HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: ${rw.size}\r\nConnection: close\r\n\r\n".toByteArray())
                 out.write(rw); out.flush(); headersSent = true; return

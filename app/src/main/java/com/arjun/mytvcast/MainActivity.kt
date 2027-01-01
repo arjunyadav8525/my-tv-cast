@@ -563,20 +563,24 @@ class MainActivity : AppCompatActivity() {
         if (raw.isEmpty()) { toast("Pehle video link paste karein!"); return }
         val manualCookie = cookieInput.text.toString().trim()
         val cookie = manualCookie.ifEmpty { prefs.getString("user_tb_ndus", "")?.trim().orEmpty() }
+        val isTb = selectedSource == "TERABOX" || raw.contains("terabox", true) || raw.contains("1024tera", true) || raw.contains("terashare", true) || raw.contains("nephobox", true)
         statusText.text = "Link resolve ho raha hai..."
         bg.execute {
             try {
                 val res = CloudResolver.resolve(raw, selectedSource, cookie)
+                val isDirectIptv = selectedSource == "DIRECT" && cookie.isBlank() && res.mediaKind != "image"
                 proxyServer.localUri = null
                 proxyServer.targetUrl = res.streamUrl
                 proxyServer.targetCookie = res.cookie
                 proxyServer.targetUserAgent = res.userAgent
+                proxyServer.targetReferer = if (isTb || res.streamUrl.contains("terabox", true) || res.streamUrl.contains("1024tera", true)) "https://www.1024terabox.com/" else null
+                proxyServer.targetAuthHeader = null
                 proxyServer.currentTitle = res.title
                 proxyServer.currentMediaKind = res.mediaKind
                 proxyServer.currentMimeType = res.mimeType
                 proxyServer.markUpdated()
-                val phoneUrl = proxyServer.start()
-                tvStreamUrl = proxyServer.getTvUrl()
+                val phoneUrl = if (isDirectIptv) res.streamUrl else proxyServer.start()
+                tvStreamUrl = if (isDirectIptv && (res.streamUrl.contains(".m3u8", true) || res.streamUrl.endsWith(".mp4", true))) res.streamUrl else proxyServer.getTvUrl()
                 currentTitle = res.title
                 currentMediaKind = res.mediaKind
                 currentMimeType = res.mimeType
@@ -589,6 +593,33 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
+                    if (isTb && !isFinishing && !isDestroyed) {
+                        statusText.text = "Smart Sniffer khul raha hai..."
+                        TeraBoxSniffer.sniff(this, raw, cookie) { t, u, ck, ref, ua, mime ->
+                            Regex("ndus=([^;\\s]+)").find(ck)?.let { m ->
+                                prefs.edit().putString("user_tb_ndus", "ndus=${m.groupValues[1]}").apply()
+                            }
+                            proxyServer.localUri = null
+                            proxyServer.targetUrl = u
+                            proxyServer.targetCookie = ck.ifBlank { null }
+                            proxyServer.targetUserAgent = ua
+                            proxyServer.targetReferer = ref
+                            proxyServer.targetAuthHeader = null
+                            proxyServer.currentTitle = t
+                            proxyServer.currentMediaKind = "video"
+                            proxyServer.currentMimeType = mime
+                            proxyServer.markUpdated()
+                            val pUrl = proxyServer.start()
+                            tvStreamUrl = proxyServer.getTvUrl()
+                            currentTitle = t
+                            currentMediaKind = "video"
+                            currentMimeType = mime
+                            saveRecentItem(t, raw, "TERABOX", manualCookie)
+                            statusText.text = "Ready: $t"
+                            if (castOnly) handoffToTv() else openExoPlayer(pUrl, t)
+                        }
+                        return@runOnUiThread
+                    }
                     val err = e.message ?: "Resolve failed"
                     statusText.text = "Error: $err"
                     if (!isFinishing && !isDestroyed) {

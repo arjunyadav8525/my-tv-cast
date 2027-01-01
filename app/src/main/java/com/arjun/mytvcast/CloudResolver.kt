@@ -14,6 +14,8 @@ object CloudResolver {
     const val DEFAULT_TB_NDUS = "ndus=Yzop_L9peHuite5eQAl71w4rDsAG3d4AgynPM0W0"
 
     fun detectMedia(nameOrUrl: String, contentType: String = ""): Pair<String, String> {
+        val lowUrl = nameOrUrl.lowercase(); val lowCt = contentType.lowercase()
+        if (lowUrl.contains(".m3u8") || lowUrl.contains("/share/streaming") || lowCt.contains("mpegurl")) return "video" to "application/vnd.apple.mpegurl"
         val ct = contentType.substringBefore(";").trim().lowercase()
         if (ct.startsWith("image/")) return "image" to ct
         if (ct.startsWith("audio/")) return "audio" to ct
@@ -149,15 +151,17 @@ object CloudResolver {
     private fun resolveTeraBox(url: String, cookie: String): ResolvedMedia {
         val c = cookie.trim()
         val userCk = when { c.isBlank() -> ""; c.contains("=") -> c; else -> "ndus=$c" }
-        if (userCk.isNotBlank() && userCk != DEFAULT_TB_NDUS) {
-            try { return fetchTeraBox(url, userCk) } catch (_: Exception) {}
+        val tries = listOf(userCk, DEFAULT_TB_NDUS).filter { it.isNotBlank() }.distinct()
+        var lastErr: Exception? = null
+        for (ck in tries) {
+            try { return fetchTeraBox(url, ck) } catch (e: Exception) { lastErr = e }
         }
-        return fetchTeraBox(url, DEFAULT_TB_NDUS)
+        throw IllegalStateException("TB_SNIFF_NEEDED: ${lastErr?.message ?: "Direct API blocked"}")
     }
 
-    private fun httpGet(u: String, ck: String, ua: String, ref: String): String {
+    private fun httpGet(u: String, ck: String, ua: String, ref: String, timeoutMs: Int = 12000): String {
         val c = (URL(u).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = true; connectTimeout = 15000; readTimeout = 15000
+            instanceFollowRedirects = true; connectTimeout = timeoutMs; readTimeout = timeoutMs
             setRequestProperty("User-Agent", ua); setRequestProperty("Accept-Encoding", "identity")
             setRequestProperty("Referer", ref)
             if (ck.isNotBlank()) setRequestProperty("Cookie", ck)
@@ -171,6 +175,30 @@ object CloudResolver {
         } finally { c.disconnect() }
     }
 
+    private fun isDlinkAlive(dlink: String, ck: String, ua: String, ref: String): Boolean {
+        return try {
+            var cur = dlink
+            repeat(6) {
+                val c = (URL(cur).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false; connectTimeout = 8000; readTimeout = 8000
+                    setRequestProperty("User-Agent", ua); setRequestProperty("Referer", ref)
+                    setRequestProperty("Range", "bytes=0-1023")
+                    if (ck.isNotBlank()) setRequestProperty("Cookie", ck)
+                }
+                val code = c.responseCode
+                val ct = c.contentType?.lowercase() ?: ""
+                val loc = c.getHeaderField("Location")
+                c.disconnect()
+                if (code in listOf(301, 302, 303, 307, 308) && !loc.isNullOrBlank()) {
+                    cur = URL(URL(cur), loc).toString()
+                } else {
+                    return code in listOf(200, 206) && !ct.contains("text/html") && !ct.contains("application/json")
+                }
+            }
+            false
+        } catch (_: Exception) { false }
+    }
+
     private fun fetchTeraBox(url: String, cookie: String): ResolvedMedia {
         val tbUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36"
         val tc = cookie.trim()
@@ -181,27 +209,65 @@ object CloudResolver {
             else -> return ResolvedMedia(url, "TeraBox Direct", ck.ifBlank { null }, tbUa)
         }
         val short = if (surl.startsWith("1") && surl.length > 5) surl.substring(1) else surl
-        val ref = "https://dm.1024terabox.com/sharing/link?surl=${enc(short)}"
-        val html = httpGet("https://dm.1024terabox.com/s/${enc(surl)}", ck, tbUa, ref)
-        val jt = findRegex(html, "fn%28%22([A-Fa-f0-9]+)%22%29") ?: findRegex(html, "\"jsToken\"\\s*:\\s*\"([^\"]+)\"") ?: ""
-        val api = "https://dm.1024terabox.com/share/list?app_id=250528&web=1&channel=dubox&clienttype=0&jsToken=${enc(jt)}&shorturl=${enc(short)}&root=1"
-        val json = JSONObject(httpGet(api, ck, tbUa, ref))
-        val errno = json.optInt("errno", 0)
-        val list = json.optJSONArray("list")
-        if (list == null || list.length() == 0) throw IllegalStateException("TeraBox video nahi mili (errno=$errno).")
+        val host = "https://www.1024terabox.com"
+        val ref = "$host/sharing/link?surl=${enc(short)}"
+        val html = httpGet("$host/s/${enc(surl)}", ck, tbUa, ref)
+        val jt = findRegex(html, "fn%28%22([A-Fa-f0-9]+)%22%29")
+            ?: findRegex(html, "\"jsToken\"\\s*:\\s*\"([^\"]+)\"") ?: ""
+
+        var json = JSONObject(httpGet("$host/api/shorturlinfo?app_id=250528&web=1&channel=dubox&clienttype=0&jsToken=${enc(jt)}&shorturl=${enc(surl)}&root=1", ck, tbUa, ref))
+        var list = json.optJSONArray("list")
+        if (list == null || list.length() == 0) {
+            json = JSONObject(httpGet("$host/share/list?app_id=250528&web=1&channel=dubox&clienttype=0&jsToken=${enc(jt)}&shorturl=${enc(short)}&root=1", ck, tbUa, ref))
+            list = json.optJSONArray("list")
+        }
+        if (list == null || list.length() == 0) throw IllegalStateException("TB_SNIFF_NEEDED")
+
+        val shareId = json.optString("shareid").ifBlank { json.optString("share_id") }
+        val uk = json.optString("uk")
+        val sign = json.optString("sign")
+        val ts = json.optString("timestamp")
+
         var chosen: JSONObject? = null
+        var firstDir: String? = null
         for (i in 0 until list.length()) {
             val it = list.optJSONObject(i) ?: continue
-            if (it.optInt("isdir", 0) == 0 && it.optString("dlink").isNotBlank()) { chosen = it; break }
+            if (it.optInt("isdir", 0) == 0) { chosen = it; break }
+            if (firstDir == null) firstDir = it.optString("path")
         }
-        val first = chosen ?: list.getJSONObject(0)
-        val dlink = first.optString("dlink")
-        if (dlink.isBlank()) {
-            if (first.optInt("isdir", 0) == 1) throw IllegalStateException("Yeh TeraBox folder link hai. Video file ka link dalein.")
-            throw IllegalStateException("TeraBox dlink nahi mila (errno=$errno). Login ya doosra link try karein.")
+        if (chosen == null && !firstDir.isNullOrBlank()) {
+            val sub = JSONObject(httpGet("$host/share/list?app_id=250528&web=1&channel=dubox&clienttype=0&jsToken=${enc(jt)}&shorturl=${enc(short)}&dir=${enc(firstDir)}&root=0", ck, tbUa, ref))
+            val subList = sub.optJSONArray("list")
+            if (subList != null) {
+                for (i in 0 until subList.length()) {
+                    val it = subList.optJSONObject(i) ?: continue
+                    if (it.optInt("isdir", 0) == 0) { chosen = it; break }
+                }
+            }
         }
-        val name = first.optString("server_filename", "TeraBox Video")
-        val (k, m) = detectMedia(name)
-        return ResolvedMedia(dlink, name, ck.ifBlank { null }, tbUa, k, m)
+        val fileObj = chosen ?: throw IllegalStateException("TB_SNIFF_NEEDED")
+        val name = fileObj.optString("server_filename", "TeraBox Video")
+        val fsId = fileObj.optString("fs_id")
+
+        // 1. Try Fast HLS M3U8 Stream first (same as TeraBox Web Player)
+        if (shareId.isNotBlank() && uk.isNotBlank() && sign.isNotBlank() && ts.isNotBlank() && fsId.isNotBlank()) {
+            for (q in listOf("M3U8_AUTO_720", "M3U8_AUTO_480", "M3U8_AUTO_360")) {
+                val m3u8Url = "$host/share/streaming?uk=$uk&shareid=$shareId&type=$q&fid=$fsId&sign=$sign&timestamp=$ts&jsToken=${enc(jt)}&esl=1&isplayer=1&ehps=1&clienttype=0&app_id=250528&web=1&channel=dubox"
+                try {
+                    val m3 = httpGet(m3u8Url, ck, tbUa, ref, 10000)
+                    if (m3.contains("#EXTM3U")) {
+                        return ResolvedMedia(m3u8Url, name, ck.ifBlank { null }, tbUa, "video", "application/vnd.apple.mpegurl")
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+
+        // 2. Verify dlink before returning (prevents black screen hang)
+        val dlink = fileObj.optString("dlink")
+        if (dlink.isNotBlank() && isDlinkAlive(dlink, ck, tbUa, ref)) {
+            val (k, m) = detectMedia(name)
+            return ResolvedMedia(dlink, name, ck.ifBlank { null }, tbUa, k, m)
+        }
+        throw IllegalStateException("TB_SNIFF_NEEDED")
     }
 }
