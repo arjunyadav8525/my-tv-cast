@@ -5,10 +5,12 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -41,3 +43,18 @@ jobs:
         with:
           name: MyTVCast-release-signed
           path: app/build/outputs/apk/release/app-release.apk
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER=$(grep -m1 'versionName' app/build.gradle* | sed -E 's/.*"([^"]+)".*/\1/')
+          TAG="v${VER}"
+          cp app/build/outputs/apk/release/app-release.apk "MyTVCast-${TAG}.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "MyTVCast-${TAG}.apk" --clobber
+          else
+            gh release create "$TAG" "MyTVCast-${TAG}.apk" \
+              --title "My TV Cast ${TAG}" \
+              --notes "Latest signed APK release (${TAG})."
+          fi

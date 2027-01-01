@@ -339,6 +339,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupDrawerClicks() {
+        findViewById<android.view.View>(R.id.navCheckUpdates)?.setOnClickListener { v ->
+            var p = v.parent
+            while (p != null) {
+                if (p is androidx.drawerlayout.widget.DrawerLayout) {
+                    p.closeDrawers()
+                    break
+                }
+                p = p.parent
+            }
+            AppUpdater.check(this, manual = true)
+        }
+        AppUpdater.check(this, manual = false)
         findViewById<View>(R.id.drawerProfileBox).setOnClickListener { editProfileDialog() }
         fun bindNav(id: Int, type: String) {
             findViewById<View>(id).setOnClickListener { selectSource(type); drawerLayout.closeDrawer(GravityCompat.START) }
