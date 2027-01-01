@@ -259,7 +259,15 @@ class MainActivity : AppCompatActivity() {
         proxyServer.currentTitle = t; proxyServer.currentMediaKind = kind; proxyServer.currentMimeType = mime; proxyServer.markUpdated()
         val pUrl = proxyServer.start(); tvStreamUrl = proxyServer.getTvUrl(); currentTitle = t; currentMediaKind = kind; currentMimeType = mime
         statusText.text = "Ready: $t"
-        if (castOnly) handoffToTv() else if (kind == "image") openPhotoViewer(null, pUrl, t) else openExoPlayer(pUrl, t)
+        val hdrs = buildMap<String, String> {
+            val ua = proxyServer.targetUserAgent
+            if (!ua.isNullOrBlank()) put("User-Agent", ua)
+            if (ck.isNotBlank()) put("Cookie", ck)
+            if (ref.isNotBlank()) put("Referer", ref)
+            if (auth.isNotBlank()) put("Authorization", auth)
+        }
+        prepareFallback(u, pUrl, "", hdrs, mime, u.contains("tera", true) || ref.contains("tera", true))
+        if (castOnly) handoffToTv() else if (kind == "image") openPhotoViewer(null, pUrl, t) else openExoPlayer(u, t, hdrs, mime, 1)
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -558,6 +566,105 @@ class MainActivity : AppCompatActivity() {
         else toast("Clipboard khali hai")
     }
 
+    private var fbDirectUrl: String = ""
+    private var fbProxyUrl: String = ""
+    private var fbRawUrl: String = ""
+    private var fbHeaders: Map<String, String> = emptyMap()
+    private var fbMime: String = ""
+    private var fbIsTb: Boolean = false
+    private var fbStage: Int = 1
+    private var fbWatchdog: Runnable? = null
+
+    private fun prepareFallback(direct: String, proxy: String, raw: String, hdrs: Map<String, String>, mime: String, isTb: Boolean) {
+        fbDirectUrl = direct; fbProxyUrl = proxy; fbRawUrl = raw
+        fbHeaders = hdrs; fbMime = mime; fbIsTb = isTb; fbStage = 1
+    }
+
+    private fun openExternalPlayer(url: String, title: String) {
+        try {
+            val i = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                setDataAndType(android.net.Uri.parse(url), "video/*")
+                putExtra("title", title)
+            }
+            startActivity(android.content.Intent.createChooser(i, "Open in MX Player / VLC"))
+        } catch (_: Exception) { toast("Koi external video player nahi mila") }
+    }
+
+    private fun launchTeraBoxSniffer(raw: String, cookie: String, manualCookie: String, castOnly: Boolean) {
+        if (isFinishing || isDestroyed) return
+        statusText.text = "Smart Sniffer khul raha hai..."
+        TeraBoxSniffer.sniff(this, raw, cookie) { t, u, ck, ref, ua, mime ->
+            Regex("ndus=([^;\\s]+)").find(ck)?.let { m ->
+                prefs.edit().putString("user_tb_ndus", "ndus=${m.groupValues[1]}").apply()
+            }
+            proxyServer.localUri = null
+            proxyServer.targetUrl = u
+            proxyServer.targetCookie = ck.ifBlank { null }
+            proxyServer.targetUserAgent = ua
+            proxyServer.targetReferer = ref
+            proxyServer.targetAuthHeader = null
+            proxyServer.currentTitle = t
+            proxyServer.currentMediaKind = "video"
+            proxyServer.currentMimeType = mime
+            proxyServer.markUpdated()
+            val pUrl = proxyServer.start()
+            tvStreamUrl = proxyServer.getTvUrl()
+            currentTitle = t; currentMediaKind = "video"; currentMimeType = mime
+            val hdrs = buildMap<String, String> {
+                if (ua.isNotBlank()) put("User-Agent", ua)
+                if (ck.isNotBlank()) put("Cookie", ck)
+                if (ref.isNotBlank()) put("Referer", ref)
+            }
+            saveRecentItem(t, raw, "TERABOX", manualCookie)
+            statusText.text = "Ready: $t"
+            prepareFallback(u, pUrl, raw, hdrs, mime, true)
+            if (castOnly) handoffToTv() else openExoPlayer(u, t, hdrs, mime, 1)
+        }
+    }
+
+    private fun triggerAutoFallback(title: String, reason: String) {
+        fbWatchdog?.let { handler.removeCallbacks(it) }; fbWatchdog = null
+        if (isFinishing || isDestroyed) return
+        if (fbStage == 1 && fbProxyUrl.isNotBlank() && fbProxyUrl != fbDirectUrl) {
+            toast("Option 1 fail -> Option 2 (Smart Proxy) try ho raha hai...")
+            openExoPlayer(fbProxyUrl, title, emptyMap(), fbMime, 2)
+            return
+        }
+        if (fbStage < 3) {
+            fbStage = 3
+            toast("Option 2 fail -> Option 3 (Built-in VLC Engine) chalu ho raha hai...")
+            closePlayer()
+            val vlcUrls = if (fbHeaders.containsKey("Cookie") || fbHeaders.containsKey("Authorization") || fbIsTb) {
+                listOf(fbProxyUrl, fbDirectUrl)
+            } else {
+                listOf(fbDirectUrl, fbProxyUrl)
+            }
+            val ua = fbHeaders["User-Agent"] ?: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36"
+            VlcFallbackPlayer.play(
+                activity = this,
+                title = title,
+                candidateUrls = vlcUrls,
+                userAgent = ua,
+                onCastToTv = { handoffToTv() },
+                onOpenExternal = { openExternalPlayer(fbProxyUrl.ifBlank { fbDirectUrl }, title) },
+                onAllFailed = { vlcErr ->
+                    if (fbIsTb && fbRawUrl.isNotBlank()) {
+                        toast("Direct engines fail -> TeraBox Smart Sniffer khul raha hai...")
+                        val ck = prefs.getString("user_tb_ndus", "")?.trim().orEmpty()
+                        launchTeraBoxSniffer(fbRawUrl, ck, "", false)
+                    } else if (!isFinishing && !isDestroyed) {
+                        AlertDialog.Builder(this)
+                            .setTitle("Playback Issue")
+                            .setMessage("Teeno built-in engines fail hue ($vlcErr). Kya external MX/VLC me try karein?")
+                            .setPositiveButton("Open in MX / VLC") { _, _ -> openExternalPlayer(fbProxyUrl.ifBlank { fbDirectUrl }, title) }
+                            .setNegativeButton("Close", null)
+                            .show()
+                    }
+                }
+            )
+        }
+    }
+
     private fun resolveAndPlay(castOnly: Boolean) {
         val raw = urlInput.text.toString().trim()
         if (raw.isEmpty()) { toast("Pehle video link paste karein!"); return }
@@ -568,56 +675,38 @@ class MainActivity : AppCompatActivity() {
         bg.execute {
             try {
                 val res = CloudResolver.resolve(raw, selectedSource, cookie)
-                val isDirectIptv = selectedSource == "DIRECT" && cookie.isBlank() && res.mediaKind != "image"
+                val ref = if (isTb || res.streamUrl.contains("terabox", true) || res.streamUrl.contains("1024tera", true)) "https://www.1024terabox.com/" else null
+                val isDirectIptv = (selectedSource == "DIRECT" || res.streamUrl.substringBefore("?").endsWith(".m3u8", true)) && !isTb && res.cookie.isNullOrBlank() && res.mediaKind != "image"
                 proxyServer.localUri = null
                 proxyServer.targetUrl = res.streamUrl
                 proxyServer.targetCookie = res.cookie
                 proxyServer.targetUserAgent = res.userAgent
-                proxyServer.targetReferer = if (isTb || res.streamUrl.contains("terabox", true) || res.streamUrl.contains("1024tera", true)) "https://www.1024terabox.com/" else null
+                proxyServer.targetReferer = ref
                 proxyServer.targetAuthHeader = null
                 proxyServer.currentTitle = res.title
                 proxyServer.currentMediaKind = res.mediaKind
                 proxyServer.currentMimeType = res.mimeType
                 proxyServer.markUpdated()
-                val phoneUrl = if (isDirectIptv) res.streamUrl else proxyServer.start()
-                tvStreamUrl = if (isDirectIptv && (res.streamUrl.contains(".m3u8", true) || res.streamUrl.endsWith(".mp4", true))) res.streamUrl else proxyServer.getTvUrl()
-                currentTitle = res.title
-                currentMediaKind = res.mediaKind
-                currentMimeType = res.mimeType
+                val proxyUrl = proxyServer.start()
+                tvStreamUrl = if (isDirectIptv) res.streamUrl else proxyServer.getTvUrl()
+                currentTitle = res.title; currentMediaKind = res.mediaKind; currentMimeType = res.mimeType
+                val hdrs = buildMap<String, String> {
+                    if (res.userAgent.isNotBlank()) put("User-Agent", res.userAgent)
+                    if (!res.cookie.isNullOrBlank()) put("Cookie", res.cookie)
+                    if (!ref.isNullOrBlank()) put("Referer", ref)
+                }
                 runOnUiThread {
                     saveRecentItem(res.title, raw, selectedSource, manualCookie)
                     statusText.text = "Ready: ${res.title}"
+                    prepareFallback(res.streamUrl, proxyUrl, raw, hdrs, res.mimeType, isTb)
                     if (castOnly) handoffToTv()
-                    else if (res.mediaKind == "image") openPhotoViewer(null, phoneUrl, res.title)
-                    else openExoPlayer(phoneUrl, res.title)
+                    else if (res.mediaKind == "image") openPhotoViewer(null, proxyUrl, res.title)
+                    else openExoPlayer(res.streamUrl, res.title, hdrs, res.mimeType, 1)
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     if (isTb && !isFinishing && !isDestroyed) {
-                        statusText.text = "Smart Sniffer khul raha hai..."
-                        TeraBoxSniffer.sniff(this, raw, cookie) { t, u, ck, ref, ua, mime ->
-                            Regex("ndus=([^;\\s]+)").find(ck)?.let { m ->
-                                prefs.edit().putString("user_tb_ndus", "ndus=${m.groupValues[1]}").apply()
-                            }
-                            proxyServer.localUri = null
-                            proxyServer.targetUrl = u
-                            proxyServer.targetCookie = ck.ifBlank { null }
-                            proxyServer.targetUserAgent = ua
-                            proxyServer.targetReferer = ref
-                            proxyServer.targetAuthHeader = null
-                            proxyServer.currentTitle = t
-                            proxyServer.currentMediaKind = "video"
-                            proxyServer.currentMimeType = mime
-                            proxyServer.markUpdated()
-                            val pUrl = proxyServer.start()
-                            tvStreamUrl = proxyServer.getTvUrl()
-                            currentTitle = t
-                            currentMediaKind = "video"
-                            currentMimeType = mime
-                            saveRecentItem(t, raw, "TERABOX", manualCookie)
-                            statusText.text = "Ready: $t"
-                            if (castOnly) handoffToTv() else openExoPlayer(pUrl, t)
-                        }
+                        launchTeraBoxSniffer(raw, cookie, manualCookie, castOnly)
                         return@runOnUiThread
                     }
                     val err = e.message ?: "Resolve failed"
@@ -630,14 +719,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openExoPlayer(url: String, title: String) {
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun openExoPlayer(
+        url: String,
+        title: String,
+        headers: Map<String, String> = emptyMap(),
+        mimeOverride: String? = null,
+        stage: Int = 1
+    ) {
+        fbWatchdog?.let { handler.removeCallbacks(it) }; fbWatchdog = null
+        fbStage = stage
+        if (stage == 1 && url.startsWith("http://127.0.0.1")) {
+            fbDirectUrl = url; fbProxyUrl = url; fbIsTb = false
+        }
         homeContainer.visibility = View.GONE
         playerContainer.visibility = View.VISIBLE
         drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setFullscreen(true)
 
-        playerTitle.text = title
+        playerTitle.text = if (stage == 2) "Proxy Mode: $title" else title
         isTouchLocked = false
         shortcutsExpanded = false
         abPointA = null; abPointB = null
@@ -645,18 +746,48 @@ class MainActivity : AppCompatActivity() {
         updateCastIcons()
         renderShortcutBar()
 
+        val ua = headers["User-Agent"]
+            ?: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        val httpFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(12000)
+            .setReadTimeoutMs(18000)
+            .setUserAgent(ua)
+        val extraHdrs = headers.filterKeys { !it.equals("User-Agent", true) }.filterValues { it.isNotBlank() }
+        if (extraHdrs.isNotEmpty()) httpFactory.setDefaultRequestProperties(extraHdrs)
+        val dataFactory = androidx.media3.datasource.DefaultDataSource.Factory(this, httpFactory)
+        val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataFactory)
+
         exoPlayer?.release()
-        exoPlayer = ExoPlayer.Builder(this).build().also {
+        var becameReady = false
+        val wd = Runnable {
+            if (!becameReady && playerContainer.visibility == View.VISIBLE) {
+                triggerAutoFallback(title, "15s black-screen timeout")
+            }
+        }
+        fbWatchdog = wd
+        handler.postDelayed(wd, 15000)
+
+        exoPlayer = ExoPlayer.Builder(this).setMediaSourceFactory(mediaSourceFactory).build().also {
             playerView.player = it
-            it.setMediaItem(MediaItem.fromUri(url))
+            val itemBuilder = MediaItem.Builder().setUri(url)
+            val effMime = (mimeOverride ?: currentMimeType).lowercase()
+            if (effMime.contains("mpegurl") || url.substringBefore("?").endsWith(".m3u8", true) || url.contains("/share/streaming", true) || url.contains("/api/streaming", true) || url.contains("type=m3u8", true)) {
+                itemBuilder.setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+            }
+            it.setMediaItem(itemBuilder.build())
             it.repeatMode = if (isLooping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             it.volume = if (isMuted) 0f else 1f
             it.setPlaybackSpeed(speeds[speedIndex])
             it.addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(state: Int) {
                     when (state) {
-                        Player.STATE_BUFFERING -> playerTitle.text = "Loading... $title"
-                        Player.STATE_READY -> playerTitle.text = title
+                        Player.STATE_BUFFERING -> playerTitle.text = if (stage == 2) "Proxy Loading... $title" else "Loading... $title"
+                        Player.STATE_READY -> {
+                            becameReady = true
+                            fbWatchdog?.let { w -> handler.removeCallbacks(w) }; fbWatchdog = null
+                            playerTitle.text = title
+                        }
                         Player.STATE_ENDED -> { btnPlayPause.setImageResource(R.drawable.ic_play); setControlsVisible(true) }
                     }
                 }
@@ -664,13 +795,7 @@ class MainActivity : AppCompatActivity() {
                     val detail = error.cause?.message ?: error.message ?: "Unknown"
                     val msg = "Player Error (${error.errorCodeName}): $detail"
                     statusText.text = msg
-                    playerTitle.text = "Error: ${error.errorCodeName}"
-                    btnPlayPause.setImageResource(R.drawable.ic_play)
-                    handler.removeCallbacks(hideControlsRun)
-                    setControlsVisible(true)
-                    if (!isFinishing && !isDestroyed) {
-                        AlertDialog.Builder(this@MainActivity).setTitle("Video Error").setMessage(msg).setPositiveButton("OK", null).show()
-                    }
+                    triggerAutoFallback(title, msg)
                 }
             })
             it.prepare()
@@ -1299,6 +1424,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun closePlayer() {
+        fbWatchdog?.let { handler.removeCallbacks(it) }; fbWatchdog = null
         handler.removeCallbacks(tickSeek)
         handler.removeCallbacks(hideControlsRun)
         handler.removeCallbacks(collapseShortcutsRun)

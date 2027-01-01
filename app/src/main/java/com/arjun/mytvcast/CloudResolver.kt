@@ -1,4 +1,5 @@
 package com.arjun.mytvcast
+import android.webkit.CookieManager
 
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -148,10 +149,29 @@ object CloudResolver {
         return if (url.matches(Regex("^[a-zA-Z0-9_-]{20,}$"))) url else null
     }
 
+    private fun mergeWebViewCookies(rawCk: String): String {
+        val jar = linkedMapOf<String, String>()
+        fun add(s: String?) {
+            s?.split(";")?.forEach { p ->
+                val i = p.indexOf('=')
+                if (i > 0) {
+                    val k = p.substring(0, i).trim(); val v = p.substring(i + 1).trim()
+                    if (k.isNotEmpty() && v.isNotEmpty()) jar[k] = v
+                }
+            }
+        }
+        val r = rawCk.trim()
+        if (r.isNotBlank()) add(if (r.contains("=")) r else "ndus=$r")
+        try {
+            val cm = CookieManager.getInstance()
+            listOf("https://www.1024terabox.com", "https://dm.1024terabox.com", "https://www.terabox.com", "https://www.terabox.app").forEach { add(cm.getCookie(it)) }
+        } catch (_: Exception) {}
+        return jar.entries.joinToString("; ") { "${it.key}=${it.value}" }
+    }
+
     private fun resolveTeraBox(url: String, cookie: String): ResolvedMedia {
-        val c = cookie.trim()
-        val userCk = when { c.isBlank() -> ""; c.contains("=") -> c; else -> "ndus=$c" }
-        val tries = listOf(userCk, DEFAULT_TB_NDUS).filter { it.isNotBlank() }.distinct()
+        val fullUserCk = mergeWebViewCookies(cookie)
+        val tries = listOf(fullUserCk, DEFAULT_TB_NDUS).filter { it.isNotBlank() }.distinct()
         var lastErr: Exception? = null
         for (ck in tries) {
             try { return fetchTeraBox(url, ck) } catch (e: Exception) { lastErr = e }
