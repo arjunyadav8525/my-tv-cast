@@ -310,6 +310,7 @@ class MainActivity : AppCompatActivity() {
     private fun autoConnectTvOnLaunch() {
         bg.execute {
             try { proxyServer.start() } catch (_: Exception) {}
+            AppUpdater.cleanupOldApks(applicationContext)
             val dev = DlnaCaster.autoDiscoverFirst(applicationContext)
             if (dev != null) {
                 runOnUiThread {

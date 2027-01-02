@@ -28,6 +28,34 @@ import java.net.URL
 import kotlin.concurrent.thread
 
 object AppUpdater {
+
+    fun cleanupOldApks(context: android.content.Context) {
+        try {
+            val dirs = listOfNotNull(
+                File(context.cacheDir, "updates"),
+                context.externalCacheDir?.let { File(it, "updates") }
+            )
+            for (d in dirs) {
+                if (d.exists() && d.isDirectory) {
+                    d.listFiles()?.forEach { f ->
+                        if (f.isFile) try { f.delete() } catch (_: Exception) {}
+                    }
+                }
+            }
+            val roots = listOfNotNull(
+                context.cacheDir, context.externalCacheDir,
+                context.filesDir, context.getExternalFilesDir(null)
+            )
+            for (r in roots) {
+                r.listFiles()?.forEach { f ->
+                    if (f.isFile && f.name.endsWith(".apk", true)) {
+                        try { f.delete() } catch (_: Exception) {}
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
     private const val API =
         "https://api.github.com/repos/arjunyadav8525/my-tv-cast/releases/latest"
     private const val CH_ID = "mytvcast_updates"
@@ -134,6 +162,7 @@ object AppUpdater {
         thread {
             try {
                 val outDir = File(activity.cacheDir, "updates").apply { mkdirs() }
+                cleanupOldApks(activity)
                 val apkFile = File(outDir, "MyTVCast-v$ver.apk")
                 val conn = openFollow(apkUrl)
                 val total = conn.contentLengthLong
