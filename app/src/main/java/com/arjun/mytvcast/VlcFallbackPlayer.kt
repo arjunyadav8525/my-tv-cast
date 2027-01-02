@@ -130,8 +130,8 @@ object VlcFallbackPlayer {
             try {
                 val m = Media(libVlc, Uri.parse(urls[i])).apply {
                     setHWDecoderEnabled(true, false)
-                    addOption(":network-caching=2500")
-                    addOption(":http-reconnect")
+                    addOption(":network-caching=8000")
+                    addOption(":http-reconnect"); addOption(":http-continuous")
                     if (userAgent.isNotBlank()) addOption(":http-user-agent=$userAgent")
                 }
                 mp?.media = m
@@ -175,7 +175,7 @@ object VlcFallbackPlayer {
         }
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar?, p: Int, u: Boolean) {
-                if (u) { val d = mp?.length ?: 0L; if (d > 0) timeTv.text = "${fmt(p.toLong())} /${fmt(d)}" }
+                if (u) { val d = mp?.length ?: 0L; if (d > 0) timeTv.text = "${fmt(p.toLong())}  / ${fmt(d)}" }
             }
             override fun onStartTrackingTouch(sb: SeekBar?) { dragging = true }
             override fun onStopTrackingTouch(sb: SeekBar?) { dragging = false; sb?.let { mp?.time = it.progress.toLong() } }
@@ -187,7 +187,7 @@ object VlcFallbackPlayer {
         dlg.show()
 
         try {
-            val args = arrayListOf("--network-caching=2500", "--http-reconnect", "--no-drop-late-frames")
+            val args = arrayListOf("--network-caching=8000", "--http-reconnect", "--no-drop-late-frames")
             libVlc = LibVLC(activity, args)
             mp = MediaPlayer(libVlc).apply {
                 attachViews(vlcLayout, null, false, true)
@@ -228,7 +228,7 @@ object VlcFallbackPlayer {
                     if (dur > 0) {
                         seekBar.max = dur.toInt()
                         seekBar.progress = cur.toInt().coerceIn(0, dur.toInt())
-                        timeTv.text = "${fmt(cur)} /${fmt(dur)}"
+                        timeTv.text = "${fmt(cur)}  / ${fmt(dur)}"
                     } else if (cur > 0) {
                         timeTv.text = "LIVE ${fmt(cur)}"
                     }

@@ -82,7 +82,7 @@ class LocalProxyServer(private val port: Int = 8999) {
     }
     private fun buildConnection(url: String, method: String, range: String?, ckOverride: String? = null): HttpURLConnection {
         return (URL(url).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = false; connectTimeout = 12000; readTimeout = 20000; requestMethod = method
+            instanceFollowRedirects = false; connectTimeout = 12000; readTimeout = 60000; requestMethod = method
             val ua = if (targetUserAgent.isNullOrBlank()) "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36" else targetUserAgent
             setRequestProperty("User-Agent", ua); setRequestProperty("Accept", "*/*"); setRequestProperty("Accept-Encoding", "identity"); setRequestProperty("Connection", "keep-alive")
             autoReferer(url)?.let { setRequestProperty("Referer", it) }
@@ -270,8 +270,8 @@ class LocalProxyServer(private val port: Int = 8999) {
                 out.write("HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: ${rw.size}\r\nConnection: close\r\n\r\n".toByteArray())
                 out.write(rw); out.flush(); headersSent = true; return
             }
-            val cLen = activeConn.getHeaderField("Content-Length"); val cRange = activeConn.getHeaderField("Content-Range")
-            val sb = StringBuilder("HTTP/1.1 $code $reason\r\nContent-Type:$cType\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\n")
+            var cLen = activeConn.getHeaderField("Content-Length"); val cRange = activeConn.getHeaderField("Content-Range"); if (isHead && !cRange.isNullOrBlank() && cRange.contains("/")) { cLen = cRange.substringAfter("/").trim() }
+            val sb = StringBuilder("HTTP/1.1 $code $reason\r\nContent-Type: $cType\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\n")
             if (!cLen.isNullOrBlank()) sb.append("Content-Length: $cLen\r\n")
             if (!cRange.isNullOrBlank()) sb.append("Content-Range: $cRange\r\n")
             sb.append("Connection: close\r\n\r\n"); out.write(sb.toString().toByteArray()); out.flush(); headersSent = true
