@@ -54,12 +54,12 @@ object CloudResolver {
                     input.contains("dl=0") -> input.replace("dl=0", "dl=1")
                     else -> "$input${if (input.contains("?")) "&" else "?"}dl=1"
                 },
-                title = "Dropbox Video"
+                title = "Dropbox Video", cookie = getWebCookies(listOf("https://www.dropbox.com","https://dl.dropboxusercontent.com"))
             )
             "ONEDRIVE" -> ResolvedMedia(
                 streamUrl = if (input.contains("download=1")) input
                 else "$input${if (input.contains("?")) "&" else "?"}download=1",
-                title = "OneDrive Video"
+                title = "OneDrive Video", cookie = getWebCookies(listOf("https://onedrive.live.com","https://1drv.ms","https://login.live.com"))
             )
             "WEBDAV" -> ResolvedMedia(streamUrl = input, title = "WebDAV Video")
             else -> { val (k, m) = detectMedia(input); ResolvedMedia(input, "Stream Media", mediaKind = k, mimeType = m) }
@@ -71,6 +71,7 @@ object CloudResolver {
             ?: throw IllegalArgumentException("Google Drive File ID nahi mila.")
         gdriveCache[fileId]?.let { (ts, m) -> if (System.currentTimeMillis() - ts < 900_000L) return m }
         val gdriveUa = "Mozilla/5.0"
+        val gCk = getWebCookies(listOf("https://drive.google.com","https://drive.usercontent.google.com","https://docs.google.com"))
         val base = "https://drive.usercontent.google.com/download?id=${enc(fileId)}&export=download&confirm=t"
         val conn = (URL(base).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true
@@ -78,6 +79,8 @@ object CloudResolver {
             readTimeout = 15000
             setRequestProperty("User-Agent", gdriveUa)
             setRequestProperty("Accept-Encoding", "identity")
+            if (!gCk.isNullOrBlank()) setRequestProperty("Cookie", gCk)
+            gdriveAccessToken?.takeIf { it.isNotBlank() }?.let { setRequestProperty("Authorization", "Bearer $it") }
         }
         try {
             val code = conn.responseCode
@@ -98,7 +101,8 @@ object CloudResolver {
             val cType = conn.contentType ?: ""
             if (!cType.contains("text/html", ignoreCase = true)) {
                 val (k, m) = detectMedia(finalUrl, cType)
-                val rm = ResolvedMedia(finalUrl, "GDrive ($fileId)", setCookies, gdriveUa, k, m)
+                val mCk = listOfNotNull(gCk, setCookies).joinToString("; ").ifBlank { null }
+                val rm = ResolvedMedia(finalUrl, "GDrive ($fileId)", mCk, gdriveUa, k, m)
                 gdriveCache[fileId] = System.currentTimeMillis() to rm
                 return rm
             }
@@ -122,7 +126,7 @@ object CloudResolver {
             val rm = ResolvedMedia(
                 "https://drive.usercontent.google.com/download?id=${enc(fileId)}&export=download&confirm=${enc(confirm)}$extra",
                 "GDrive ($fileId)",
-                cookie = setCookies,
+                cookie = listOfNotNull(gCk, setCookies).joinToString("; ").ifBlank { null },
                 userAgent = gdriveUa
             )
             gdriveCache[fileId] = System.currentTimeMillis() to rm
@@ -132,6 +136,17 @@ object CloudResolver {
         }
     }
 
+    fun clearCache() { gdriveCache.clear() }
+    fun getWebCookies(domains: List<String>): String? {
+        val jar = linkedMapOf<String, String>()
+        try {
+            val cm = CookieManager.getInstance()
+            domains.forEach { d -> cm.getCookie(d)?.split(";")?.forEach { kv ->
+                val i = kv.indexOf("="); if (i > 0) jar[kv.substring(0,i).trim()] = kv.substring(i+1).trim()
+            }}
+        } catch (_: Exception) {}
+        return jar.entries.joinToString("; ") { "${it.key}=${it.value}" }.ifBlank { null }
+    }
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 
     private fun findRegex(text: String, regex: String): String? {
@@ -183,6 +198,8 @@ object CloudResolver {
         val c = (URL(u).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true; connectTimeout = timeoutMs; readTimeout = timeoutMs
             setRequestProperty("User-Agent", ua); setRequestProperty("Accept-Encoding", "identity")
+            if (!gCk.isNullOrBlank()) setRequestProperty("Cookie", gCk)
+            gdriveAccessToken?.takeIf { it.isNotBlank() }?.let { setRequestProperty("Authorization", "Bearer $it") }
             setRequestProperty("Referer", ref)
             if (ck.isNotBlank()) setRequestProperty("Cookie", ck)
         }

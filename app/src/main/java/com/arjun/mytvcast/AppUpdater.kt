@@ -70,7 +70,7 @@ object AppUpdater {
             ) {
                 ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2028)
             }
-            Toast.makeText(activity, "Checking for updates...", Toast.LENGTH_SHORT).show()
+            Toast.makeText(activity, LangManager.tf(activity,"upd_checking"), Toast.LENGTH_SHORT).show()
         }
         val curVer = try {
             activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: "2.2"
@@ -80,12 +80,12 @@ object AppUpdater {
             try {
                 val conn = (URL(API).openConnection() as HttpURLConnection).apply {
                     setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("User-Agent", "MyTVCast-Updater")
+                    setRequestProperty("User-Agent", "MyCloudFile-Updater")
                     connectTimeout = 10000
                     readTimeout = 10000
                 }
                 if (conn.responseCode !in 200..299) {
-                    if (manual) uiToast(activity, "App up to date hai (v$curVer) — koi naya release nahi mila.")
+                    if (manual) uiToast(activity, LangManager.tf(activity,"upd_latest",curVer))
                     return@thread
                 }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
@@ -105,7 +105,7 @@ object AppUpdater {
                     }
                 }
                 if (latest.isEmpty() || apkUrl.isEmpty() || !isNewer(latest, curVer)) {
-                    if (manual) uiToast(activity, "App up to date hai (v$curVer)")
+                    if (manual) uiToast(activity, LangManager.tf(activity,"upd_latest",curVer))
                     return@thread
                 }
                 val prefs = activity.getSharedPreferences("updater_prefs", Context.MODE_PRIVATE)
@@ -116,27 +116,27 @@ object AppUpdater {
                 activity.runOnUiThread {
                     if (activity.isFinishing) return@runOnUiThread
                     val msg = buildString {
-                        appendLine("Naya update v$latest aa gaya hai (Current: v$curVer).")
+                        appendLine(LangManager.tf(activity,"upd_avail_m",latest,curVer))
                         appendLine()
                         if (notes.isNotBlank()) {
                             appendLine(notes)
                             appendLine()
                         }
-                        append("Kya app ke andar hi download karke install karna hai?")
+                        
                     }
                     AlertDialog.Builder(activity)
-                        .setTitle("New Update Available (v$latest)")
+                        .setTitle(LangManager.tf(activity,"upd_avail_t",latest))
                         .setMessage(msg)
-                        .setPositiveButton("Update Now") { _, _ ->
+                        .setPositiveButton(LangManager.tf(activity,"upd_now")) { _, _ ->
                             downloadApk(activity, apkUrl, latest)
                         }
-                        .setNegativeButton("Later") { _, _ ->
+                        .setNegativeButton(LangManager.tf(activity,"later")) { _, _ ->
                             prefs.edit().putString("skipped_ver", latest).apply()
                         }
                         .show()
                 }
             } catch (e: Exception) {
-                if (manual) uiToast(activity, "Update check failed: ${e.message}")
+                if (manual) uiToast(activity, LangManager.tf(activity,"upd_fail",e.message?:""))
             }
         }
     }
@@ -154,7 +154,7 @@ object AppUpdater {
         box.addView(statusTv)
         box.addView(bar)
         val dlg = AlertDialog.Builder(activity)
-            .setTitle("Downloading Update")
+            .setTitle(LangManager.tf(activity,"upd_dl"))
             .setView(box)
             .setCancelable(false)
             .show()
@@ -163,7 +163,7 @@ object AppUpdater {
             try {
                 val outDir = File(activity.cacheDir, "updates").apply { mkdirs() }
                 cleanupOldApks(activity)
-                val apkFile = File(outDir, "MyTVCast-v$ver.apk")
+                val apkFile = File(outDir, "MyCloudFile-v$ver.apk")
                 val conn = openFollow(apkUrl)
                 val total = conn.contentLengthLong
                 conn.inputStream.use { inp ->
@@ -191,7 +191,7 @@ object AppUpdater {
             } catch (e: Exception) {
                 activity.runOnUiThread {
                     dlg.dismiss()
-                    Toast.makeText(activity, "Download failed: ${e.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(activity, LangManager.tf(activity,"upd_dl_fail",e.message?:""), Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -202,24 +202,24 @@ object AppUpdater {
             !activity.packageManager.canRequestPackageInstalls()
         ) {
             AlertDialog.Builder(activity)
-                .setTitle("Unknown Sources ON Karein")
+                .setTitle(LangManager.tf(activity,"upd_perm_t"))
                 .setMessage(
-                    "Update download ho gaya hai. Settings me jakar 'Allow from this source' ON karein, phir wapas aakar Install Now dabayein."
+                    LangManager.tf(activity,"upd_perm_m")
                 )
-                .setPositiveButton("Open Settings") { _, _ ->
+                .setPositiveButton(LangManager.tf(activity,"upd_settings")) { _, _ ->
                     val i = Intent(
                         Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:${activity.packageName}")
                     )
                     activity.startActivity(i)
                     AlertDialog.Builder(activity)
-                        .setTitle("Ready to Install")
-                        .setMessage("Permission ON karne ke baad Install Now dabayein.")
-                        .setPositiveButton("Install Now") { _, _ -> installApk(activity, apkFile) }
-                        .setNegativeButton("Later", null)
+                        .setTitle(LangManager.tf(activity,"upd_ready_t"))
+                        .setMessage(LangManager.tf(activity,"upd_ready_m"))
+                        .setPositiveButton(LangManager.tf(activity,"upd_install")) { _, _ -> installApk(activity, apkFile) }
+                        .setNegativeButton(LangManager.tf(activity,"later"), null)
                         .show()
                 }
-                .setNegativeButton("Later", null)
+                .setNegativeButton(LangManager.tf(activity,"later"), null)
                 .show()
             return
         }
@@ -257,8 +257,8 @@ object AppUpdater {
         )
         val n = NotificationCompat.Builder(activity, CH_ID)
             .setSmallIcon(R.drawable.ic_tv)
-            .setContentTitle("My TV Cast v$ver Update Available")
-            .setContentText("App kholkar seedhe update download kar sakte hain.")
+            .setContentTitle(LangManager.tf(activity,"upd_notif_t",ver))
+            .setContentText(LangManager.tf(activity,"upd_notif_m"))
             .setAutoCancel(true)
             .setContentIntent(pi)
             .build()
@@ -270,7 +270,7 @@ object AppUpdater {
         repeat(5) {
             val c = (URL(url).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
-                setRequestProperty("User-Agent", "MyTVCast-Updater")
+                setRequestProperty("User-Agent", "MyCloudFile-Updater")
                 connectTimeout = 15000
                 readTimeout = 30000
             }

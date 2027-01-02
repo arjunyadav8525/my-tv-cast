@@ -231,7 +231,7 @@ object DlnaCaster {
         } else {
             "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
         }
-        val safeTitle = escapeXml(title.ifBlank { "My TV Cast" })
+        val safeTitle = escapeXml(title.ifBlank { "My Cloud File" })
         val safeUrl = escapeXml(url)
         return "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" " +
             "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" " +

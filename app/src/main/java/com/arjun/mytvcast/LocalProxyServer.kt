@@ -421,7 +421,7 @@ class LocalProxyServer(private val port: Int = 8999) {
         private const val TV_HTML = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>My TV Cast Receiver</title><style>
+<title>My Cloud File Receiver</title><style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
 html,body{width:100%;height:100%;overflow:hidden;background:#05070b;color:#f8fafc;
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;}
@@ -504,7 +504,7 @@ body.light .card{background:#fff;border-color:rgba(15,23,42,.15);}
 <div class="bg"></div>
 <div class="wrap">
   <div class="top">
-    <div class="brand"><span class="dot wait" id="tdot"></span><span>My TV Cast Receiver</span></div>
+    <div class="brand"><span class="dot wait" id="tdot"></span><span>My Cloud File Receiver</span></div>
     <button class="fs" onclick="goFs()">Fullscreen TV</button>
   </div>
   <div class="main">
@@ -536,7 +536,7 @@ body.light .card{background:#fff;border-color:rgba(15,23,42,.15);}
     <div class="right">
       <div class="srow"><div class="rad" id="rad"></div>
         <div class="stitle" id="st">Searching for mobile devices...</div></div>
-      <div class="ssub" id="ss">Same Wi-Fi auto-connect is active. Tap Cast in My TV Cast.</div>
+      <div class="ssub" id="ss">Same Wi-Fi auto-connect is active. Tap Cast in My Cloud File.</div>
       <button class="gold" onclick="opPair()">Enter Connection Code</button>
       <button class="pnow" id="pnow" onclick="resLast()">Play Active Video</button>
     </div>
@@ -544,7 +544,7 @@ body.light .card{background:#fff;border-color:rgba(15,23,42,.15);}
   <div class="bot">
     <div class="il">
       <h3>Ready on your Wi-Fi</h3>
-      <p>Open <b>My TV Cast</b> on phone and cast any video. Playback auto-starts from 00:00.</p>
+      <p>Open <b>My Cloud File</b> on phone and cast any video. Playback auto-starts from 00:00.</p>
       <button class="hlp" onclick="opHlp()">HOW DO I CONNECT?</button>
     </div>
     <div class="cards">
@@ -568,7 +568,7 @@ body.light .card{background:#fff;border-color:rgba(15,23,42,.15);}
 </div></div>
 <div class="mod" id="hm"><div class="mb">
   <h2>How to Connect</h2>
-  <p>1. Keep phone &amp; Samsung TV on same Wi-Fi.<br><br>2. Open <b>My TV Cast</b> on phone.<br><br>3. Tap Cast on any video &mdash; plays fullscreen automatically.</p>
+  <p>1. Keep phone &amp; Samsung TV on same Wi-Fi.<br><br>2. Open <b>My Cloud File</b> on phone.<br><br>3. Tap Cast on any video &mdash; plays fullscreen automatically.</p>
   <button class="gold" style="margin:0;min-width:140px;" onclick="clHlp()">Got it</button>
 </div></div>
 <div id="pl">
@@ -608,7 +608,7 @@ body.light .card{background:#fff;border-color:rgba(15,23,42,.15);}
   window.resLast=function(){if(au)goMed(au,ak,at,lv,0);};
   function tPlay(m){try{var p=m.play();if(p&&p.catch)p.catch(function(){tp.style.display='block';});}catch(e){tp.style.display='block';}}
   function goMed(u,k,t,v,ra){
-    au=u;ak=k||'video';at=t||'My TV Cast';g('ht').innerText=at;g('pnow').style.display='inline-block';
+    au=u;ak=k||'video';at=t||'My Cloud File';g('ht').innerText=at;g('pnow').style.display='inline-block';
     pl.classList.add('open');shHud();tp.style.display='none';
     var src=u+(u.indexOf('?')>=0?'&':'?')+'_v='+v+(ra>0?'&_r='+rc:'');
     vid.style.display='none';imgv.style.display='none';aui.style.display='none';
@@ -659,7 +659,7 @@ body.light .card{background:#fff;border-color:rgba(15,23,42,.15);}
     x.onreadystatechange=function(){if(x.readyState===4&&x.status===200){try{
       var d=JSON.parse(x.responseText);g('cc1').innerText=d.code||'---';g('cc2').innerText=d.code||'';g('chost').innerText=d.host||location.host;
       if(d.paired||d.has){g('rad').classList.add('ok');g('tdot').classList.remove('wait');}
-      if(d.has){g('st').innerText=d.t||'Connected';g('ss').innerText='Streaming from My TV Cast.';g('pnow').style.display='inline-block';}
+      if(d.has){g('st').innerText=d.t||'Connected';g('ss').innerText='Streaming from My Cloud File.';g('pnow').style.display='inline-block';}
       else if(d.paired){g('st').innerText='Phone Connected!';g('ss').innerText='Pick a video on phone.';}
       if(d.has&&d.v!==lv){lv=d.v;rc=0;lgt=0;goMed(d.u,d.k,d.t,d.v,0);}
       else if(d.cs!==undefined&&lcs!==-1&&d.cs!==lcs){lcs=d.cs;runCmd(d.cmd,d.ca);}

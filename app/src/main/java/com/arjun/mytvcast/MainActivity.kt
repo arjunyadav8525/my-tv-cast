@@ -240,6 +240,14 @@ class MainActivity : AppCompatActivity() {
         toast("Sleep timer khatam: Video paused")
     }
 
+    private val pickProfilePhoto = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) try {
+            contentResolver.openInputStream(uri)?.use { inp ->
+                java.io.File(filesDir, "profile_avatar.jpg").outputStream().use { inp.copyTo(it) }
+            }
+            loadProfile(); toast("Profile photo updated")
+        } catch (_: Exception) { toast("Photo load failed") }
+    }
     private val cloudDocLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@registerForActivityResult
         try { contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
@@ -367,8 +375,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<ImageButton>(R.id.btnDrawerMenu).setOnClickListener { drawerLayout.openDrawer(GravityCompat.START) }
         btnHomeCast.setOnClickListener { showTvPickerDialog(castCurrentAfterConnect = false) }
         findViewById<ImageButton>(R.id.btnPasteUrl).setOnClickListener { pasteFromClipboard() }
-        findViewById<Button>(R.id.btnPlayNow).setOnClickListener { resolveAndPlay(false) }
-        findViewById<Button>(R.id.btnCastDirect).setOnClickListener { resolveAndPlay(true) }
+        findViewById<View>(R.id.btnPlayNow).setOnClickListener { resolveAndPlay(false) }
+        findViewById<View>(R.id.btnCastDirect).setOnClickListener { resolveAndPlay(true) }
 
         findViewById<View>(R.id.tileGDrive).setOnClickListener { selectSource("GDRIVE") }
         findViewById<View>(R.id.tileTeraBox).setOnClickListener { selectSource("TERABOX") }
@@ -378,7 +386,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.tileDirect).setOnClickListener { selectSource("DIRECT") }
         findViewById<View>(R.id.tileLocalFiles).setOnClickListener { showLocalMediaPicker() }
         findViewById<View>(R.id.tileScanTv).setOnClickListener { showTvPickerDialog(castCurrentAfterConnect = false) }
-        findViewById<View>(R.id.tileRecent).setOnClickListener { toast("Neeche Recent Media list dekhein"); renderRecentHistory() }
+        findViewById<View>(R.id.tileRecent).setOnClickListener { showLanguageDialog(false) }
         findViewById<View>(R.id.btnClearHistory).setOnClickListener {
             prefs.edit().remove("recent_media").apply()
             renderRecentHistory()
@@ -421,6 +429,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.navPhoneFiles).setOnClickListener { drawerLayout.closeDrawer(GravityCompat.START); showLocalMediaPicker() }
         findViewById<View>(R.id.navRecentMedia).setOnClickListener { drawerLayout.closeDrawer(GravityCompat.START); renderRecentHistory(); toast("Recent Media refreshed") }
         findViewById<View>(R.id.navCastDevice).setOnClickListener { drawerLayout.closeDrawer(GravityCompat.START); showTvPickerDialog(castCurrentAfterConnect = false) }
+        setupNewDrawerFeatures()
     }
 
     private fun setupPlayerClicks() {
@@ -574,7 +583,7 @@ class MainActivity : AppCompatActivity() {
             "WEBDAV" to R.id.navWebDav, "DIRECT" to R.id.navDirect
         )
         navMap.forEach { (k, vid) ->
-            findViewById<View>(vid).setBackgroundResource(if (k == type) R.drawable.bg_drawer_active else 0)
+            findViewById<View>(vid).setBackgroundResource(if (k == type) R.drawable.bg_drawer_active else R.drawable.bg_tile_glass)
         }
     }
 
@@ -1247,7 +1256,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadProfile() {
         txtProfileName.text = prefs.getString("profile_name", "Arjun")
-        txtProfileSub.text = prefs.getString("profile_sub", "My TV Cast • Tap to edit")
+        txtProfileSub.text = prefs.getString("profile_sub", "My Cloud File • Tap to edit")
+        val f = java.io.File(filesDir, "profile_avatar.jpg")
+        findViewById<ImageView>(R.id.imgProfileAvatar)?.let { iv ->
+            if (f.exists()) android.graphics.BitmapFactory.decodeFile(f.absolutePath)?.let { iv.setImageBitmap(it) }
+            else iv.setImageResource(R.drawable.ic_profile)
+        }
     }
 
     private fun editProfileDialog() {
@@ -1271,7 +1285,14 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(10), dp(10), dp(10), dp(10))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
         }
-        box.addView(etName); box.addView(etSub); box.addView(tbSt); box.addView(btnTb); box.addView(btnLang)
+        val btnPhoto = TextView(this).apply {
+            text = LangManager.t(currentLang(), "change_photo")
+            setTextColor(Color.WHITE); setBackgroundColor(Color.parseColor("#0284C7"))
+            gravity = Gravity.CENTER; textSize = 13f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+        }
+        box.addView(etName); box.addView(etSub); box.addView(btnPhoto); box.addView(tbSt); box.addView(btnTb); box.addView(btnLang)
         val btnGDrive = TextView(this).apply {
         text = if (prefs.getString("gdrive_oauth_token", null).isNullOrBlank()) "Google Drive Login (Token)" else "Google Drive Connected (Tap to Edit)"
         setTextColor(Color.WHITE); setBackgroundColor(Color.parseColor("#1D4ED8"))
@@ -1299,7 +1320,7 @@ class MainActivity : AppCompatActivity() {
         val dlg = AlertDialog.Builder(this).setTitle("Profile & TeraBox").setView(box)
             .setPositiveButton("Save") { _, _ ->
                 prefs.edit().putString("profile_name", etName.text.toString().trim().ifEmpty { "Arjun" })
-                    .putString("profile_sub", etSub.text.toString().trim().ifEmpty { "My TV Cast" }).apply()
+                    .putString("profile_sub", etSub.text.toString().trim().ifEmpty { "My Cloud File" }).apply()
                 loadProfile()
             }.setNegativeButton("Cancel", null).create()
         btnTb.setOnClickListener {
@@ -1311,6 +1332,7 @@ class MainActivity : AppCompatActivity() {
             } else openTeraBoxLoginDialog()
         }
         btnLang.setOnClickListener { dlg.dismiss(); showLanguageDialog(false) }
+        btnPhoto.setOnClickListener { dlg.dismiss(); pickProfilePhoto.launch("image/*") }
         dlg.show()
     }
 
@@ -1323,7 +1345,7 @@ class MainActivity : AppCompatActivity() {
                 if (m != null && m.groupValues[1].isNotBlank()) {
                     prefs.edit().putString("user_tb_ndus", "ndus=${m.groupValues[1]}").apply()
                     toast("TeraBox Connected! Ab aapka account use hoga")
-                    dlgRef?.dismiss(); return true
+                    refreshCloudBadges(); dlgRef?.dismiss(); return true
                 }
             }
             return false
@@ -1500,7 +1522,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyAppLanguage(code: String) {
         prefs.edit().putString("app_lang", code).apply()
-        LangManager.applyToTree(findViewById(android.R.id.content), code)
+        LangManager.applyToTree(findViewById(android.R.id.content), code); refreshCloudBadges()
     }
 
     private fun initLanguageAndPermissions() {
@@ -1508,7 +1530,7 @@ class MainActivity : AppCompatActivity() {
         if (saved.isNullOrBlank()) {
             showLanguageDialog(true)
         } else {
-            LangManager.applyToTree(findViewById(android.R.id.content), saved)
+            LangManager.applyToTree(findViewById(android.R.id.content), saved); refreshCloudBadges()
             requestAppPermissionsIfNeeded()
         }
     }
@@ -1570,23 +1592,104 @@ class MainActivity : AppCompatActivity() {
     }
 
 
+
+    override fun onResume() {
+        super.onResume()
+        refreshCloudBadges()
+    }
+
+    private fun setupNewDrawerFeatures() {
+        findViewById<View>(R.id.navChangeLang)?.setOnClickListener {
+            drawerLayout.closeDrawer(GravityCompat.START); showLanguageDialog(false)
+        }
+        findViewById<View>(R.id.btnOpenDirect)?.setOnClickListener {
+            selectSource("DIRECT"); drawerLayout.closeDrawer(GravityCompat.START)
+        }
+        val map = listOf(
+            Triple(R.id.btnLoginGDrive, "gdrive", Pair("Google Drive", "https://drive.google.com/drive/my-drive")),
+            Triple(R.id.btnLoginTeraBox, "terabox", Pair("TeraBox", "https://www.1024terabox.com/main")),
+            Triple(R.id.btnLoginOneDrive, "onedrive", Pair("OneDrive", "https://onedrive.live.com/")),
+            Triple(R.id.btnLoginDropbox, "dropbox", Pair("Dropbox", "https://www.dropbox.com/home")),
+            Triple(R.id.btnLoginWebDav, "webdav", Pair("WebDAV", ""))
+        )
+        map.forEach { (id, key, info) ->
+            findViewById<View>(id)?.setOnClickListener {
+                drawerLayout.closeDrawer(GravityCompat.START)
+                when (key) {
+                    "terabox" -> if (CloudBrowser.isConnected(this, key)) showCloudLoginLogoutDialog(info.first, key, info.second) else openTeraBoxLoginDialog()
+                    "webdav" -> CloudBrowser.openWebDavPrompt(this) { t, u, ck, ref, auth, kd, mm, co -> playFromCloudBrowser(t, u, ck, ref, auth, kd, mm, co) }
+                    else -> if (CloudBrowser.isConnected(this, key)) showCloudLoginLogoutDialog(info.first, key, info.second) else openCloudWebLogin(info.first, key, info.second)
+                }
+            }
+        }
+        findViewById<View>(R.id.btnSubmitFeedback)?.setOnClickListener {
+            val et = findViewById<EditText>(R.id.etFeedback) ?: return@setOnClickListener
+            val msg = et.text.toString().trim()
+            if (msg.isEmpty()) { toast("Please write your feedback first"); return@setOnClickListener }
+            val i = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(android.content.Intent.EXTRA_SUBJECT, "My Cloud File v2.9.4 Feedback")
+                putExtra(android.content.Intent.EXTRA_TEXT, "App: My Cloud File v2.9.4\nDevice: ${android.os.Build.MODEL}\n\n$msg")
+            }
+            et.setText(""); drawerLayout.closeDrawer(GravityCompat.START)
+            startActivity(android.content.Intent.createChooser(i, "Send Feedback"))
+        }
+        refreshCloudBadges()
+    }
+
+    private fun refreshCloudBadges() {
+        val lg = currentLang()
+        listOf(
+            R.id.btnLoginGDrive to "gdrive", R.id.btnLoginTeraBox to "terabox",
+            R.id.btnLoginOneDrive to "onedrive", R.id.btnLoginDropbox to "dropbox",
+            R.id.btnLoginWebDav to "webdav"
+        ).forEach { (id, key) ->
+            val tv = findViewById<TextView>(id) ?: return@forEach
+            val ok = CloudBrowser.isConnected(this, key)
+            tv.text = LangManager.t(lg, if (ok) "connected" else "login")
+            tv.setBackgroundResource(if (ok) R.drawable.bg_btn_connected else R.drawable.bg_btn_blue)
+        }
+    }
+
+    private fun openCloudWebLogin(name: String, key: String, url: String) {
+        val cm = android.webkit.CookieManager.getInstance(); cm.setAcceptCookie(true)
+        var dlgRef: AlertDialog? = null
+        val wv = android.webkit.WebView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(460))
+            settings.javaScriptEnabled = true; settings.domStorageEnabled = true
+            settings.userAgentString = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+            cm.setAcceptThirdPartyCookies(this, true)
+            webViewClient = object : android.webkit.WebViewClient() {
+                override fun onPageFinished(v: android.webkit.WebView?, u: String?) {
+                    CloudBrowser.syncServiceCookies(this@MainActivity, key); refreshCloudBadges()
+                }
+            }
+            loadUrl(url)
+        }
+        val dlg = AlertDialog.Builder(this).setTitle("$name Login").setView(wv)
+            .setPositiveButton("Done") { _, _ ->
+                CloudBrowser.syncServiceCookies(this, key); refreshCloudBadges()
+                toast(if (CloudBrowser.isConnected(this, key)) "$name Connected!" else "$name cookies checked")
+            }.setNegativeButton("Cancel", null).create()
+        dlgRef = dlg
+        dlg.setOnShowListener {
+            dlg.window?.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+        }
+        dlg.show()
+    }
+
     private fun showCloudLoginLogoutDialog(serviceName: String, key: String, loginUrl: String) {
         val items = arrayOf("Login & Auto-Save Cookies ($serviceName)", "Logout / Clear Cookies ($serviceName)")
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("$serviceName Account")
             .setItems(items) { _, which ->
                 if (which == 0) {
-                    val ndus = prefs.getString("user_tb_ndus", "")?.trim().orEmpty()
-                    CloudBrowser.open(
-                        this,
-                        ndus,
-                        { t, u, ck, ref, auth, kd, mm, co -> playFromCloudBrowser(t, u, ck, ref, auth, kd, mm, co) },
-                        { cloudDocLauncher.launch(arrayOf("video/*", "audio/*", "image/*")) },
-                        { openTeraBoxLoginDialog() }
-                    )
+                    if (key == "terabox") openTeraBoxLoginDialog()
+                    else openCloudWebLogin(serviceName, key, loginUrl)
                 } else {
+                    if (key == "terabox") prefs.edit().remove("user_tb_ndus").apply()
                     CloudBrowser.clearServiceCookies(applicationContext, key)
-                    toast("$serviceName logged out")
+                    toast("$serviceName logged out"); refreshCloudBadges()
                 }
             }.show()
     }
