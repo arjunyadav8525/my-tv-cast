@@ -270,9 +270,7 @@
 
                         <LinearLayout android:id="@+id/tileRecent" android:layout_width="0dp" android:layout_height="84dp" android:layout_columnWeight="1" android:background="@drawable/bg_card" android:clickable="true" android:focusable="true" android:gravity="center" android:orientation="vertical" android:padding="8dp">
                             <ImageView android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_history"/>
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Recent Media" android:textColor="#FFFFFF" android:textSize="11sp" android:textStyle="bold"/>
-                        </LinearLayout>
-                    </GridLayout>
+                            </GridLayout>
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -282,28 +280,7 @@
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="Recent Media"
-                            android:textColor="#E2E8F0"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/btnClearHistory"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:clickable="true"
-                            android:focusable="true"
-                            android:padding="4dp"
-                            android:text="Clear"
-                            android:textColor="#60A5FA"
-                            android:textSize="12sp" />
-                    </LinearLayout>
-
-                    <LinearLayout
+                        <LinearLayout
                         android:id="@+id/recentListContainer"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -453,7 +430,7 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:layout_marginTop="16dp" android:layout_marginBottom="6dp" android:text="CLOUD SERVICES" android:textColor="#64748B" android:textSize="11sp" android:textStyle="bold" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:layout_marginTop="16dp" android:layout_marginBottom="6dp" android:text="CLOUD SERVICES LOGIN" android:textColor="#64748B" android:textSize="11sp" android:textStyle="bold" />
 
             <LinearLayout android:id="@+id/navGDrive" android:layout_width="match_parent" android:layout_height="46dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp">
                 <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_gdrive"/>
@@ -492,14 +469,9 @@
                 <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_folder"/>
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:text="Phone Files" android:textColor="#FFFFFF" android:textSize="14sp"/>
             </LinearLayout>
-            <LinearLayout android:id="@+id/navCloudFolders" android:layout_width="match_parent" android:layout_height="46dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp"><ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_folder"/><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:text="Cloud Folders (Browse)" android:textColor="#FFFFFF" android:textSize="14sp"/></LinearLayout>
-
-            <LinearLayout android:id="@+id/navRecentMedia" android:layout_width="match_parent" android:layout_height="46dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp">
+            <LinearLayout android:id="@+id/navCloudFolders" android:layout_width="match_parent" android:layout_height="46dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp"><ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_folder"/><LinearLayout android:id="@+id/navRecentMedia" android:layout_width="match_parent" android:layout_height="46dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp">
                 <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_history"/>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:text="Recent Media" android:textColor="#FFFFFF" android:textSize="14sp"/>
-            </LinearLayout>
-
-            <LinearLayout android:id="@+id/navCastDevice" android:layout_width="match_parent" android:layout_height="46dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp">
+                <LinearLayout android:id="@+id/navCastDevice" android:layout_width="match_parent" android:layout_height="46dp" android:clickable="true" android:focusable="true" android:gravity="center_vertical" android:orientation="horizontal" android:paddingHorizontal="12dp">
                 <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_tv"/>
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="14dp" android:text="Select TV Device" android:textColor="#FFFFFF" android:textSize="14sp"/>
             </LinearLayout>

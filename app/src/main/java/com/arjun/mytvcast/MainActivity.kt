@@ -1569,4 +1569,18 @@ class MainActivity : AppCompatActivity() {
         player.trackSelectionParameters = b.build()
     }
 
+
+    private fun showCloudLoginLogoutDialog(serviceName: String, key: String, loginUrl: String) {
+        val items = arrayOf("Login & Auto-Save Cookies ($serviceName)", "Logout / Clear Cookies ($serviceName)")
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("$serviceName Account")
+            .setItems(items) { _, which ->
+                if (which == 0) {
+                    CloudBrowser.open(this, serviceName, loginUrl)
+                } else {
+                    CloudBrowser.clearServiceCookies(applicationContext, key)
+                    toast("$serviceName logged out")
+                }
+            }.show()
+    }
 }
