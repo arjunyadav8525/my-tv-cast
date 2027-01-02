@@ -12,7 +12,50 @@ import java.net.*
 import javax.net.ssl.SSLSocketFactory
 import kotlin.concurrent.thread
 
-object CloudBrowser {    private fun collectTbCookies(rawCk: String): String {
+object CloudBrowser {
+
+    fun clearServiceCookies(context: android.content.Context, serviceKey: String) {
+        try {
+            val cm = android.webkit.CookieManager.getInstance()
+            val domains = when (serviceKey.lowercase()) {
+                "terabox" -> listOf("https://www.terabox.com", "https://terabox.com", "https://1024terabox.com")
+                "gdrive", "googledrive" -> listOf("https://drive.google.com", "https://accounts.google.com")
+                "onedrive" -> listOf("https://onedrive.live.com", "https://login.live.com")
+                "dropbox" -> listOf("https://www.dropbox.com", "https://dropbox.com")
+                else -> emptyList()
+            }
+            domains.forEach { url ->
+                val raw = cm.getCookie(url) ?: ""
+                raw.split(";").map { it.trim().substringBefore("=") }.filter { it.isNotEmpty() }.forEach { k ->
+                    cm.setCookie(url, "$k=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/")
+                }
+            }
+            cm.flush()
+            context.getSharedPreferences("cloud_auth_prefs", android.content.Context.MODE_PRIVATE)
+                .edit().remove("cookie_${serviceKey.lowercase()}").apply()
+        } catch (e: Exception) {}
+    }
+
+
+    private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36"
+    data class Entry(val name: String, val path: String, val isDir: Boolean, val size: Long = 0L, val dlink: String = "")
+
+    fun open(
+        activity: Activity, tbCookie: String,
+        onPlay: (String, String, String, String, String, String, String, Boolean) -> Unit,
+        onNativePicker: () -> Unit, onTbLogin: () -> Unit
+    ) {
+        val opts = arrayOf("TeraBox Folders (My Account)", "Google Drive / OneDrive / Dropbox (No API Key)", "WebDAV / pCloud (Email & Password)")
+        AlertDialog.Builder(activity).setTitle("Browse Cloud Folders").setItems(opts) { _, w ->
+            when (w) {
+                0 -> openTb(activity, "/", tbCookie, onPlay, onTbLogin)
+                1 -> { Toast.makeText(activity, "Side menu se Google Drive / OneDrive / Dropbox chunein", Toast.LENGTH_LONG).show(); onNativePicker() }
+                2 -> openWebDavPrompt(activity, onPlay)
+            }
+        }.setNegativeButton("Close", null).show()
+    }
+
+    private fun collectTbCookies(rawCk: String): String {
         val jar = linkedMapOf<String, String>()
         fun add(s: String?) {
             s?.split(";")?.forEach { part ->
@@ -190,25 +233,4 @@ object CloudBrowser {    private fun collectTbCookies(rawCk: String): String {
     }
 
     private fun fmtSz(b: Long) = if (b <= 0) "" else if (b >= 1073741824) String.format(java.util.Locale.US, "%.2f GB", b / 1073741824.0) else String.format(java.util.Locale.US, "%.1f MB", b / 1048576.0)
-
-    fun clearServiceCookies(context: android.content.Context, serviceKey: String) {
-        try {
-            val cm = android.webkit.CookieManager.getInstance()
-            val domains = when (serviceKey.lowercase()) {
-                "terabox" -> listOf("https://www.terabox.com", "https://terabox.com", "https://1024terabox.com")
-                "gdrive", "googledrive" -> listOf("https://drive.google.com", "https://accounts.google.com")
-                "onedrive" -> listOf("https://onedrive.live.com", "https://login.live.com")
-                "dropbox" -> listOf("https://www.dropbox.com", "https://dropbox.com")
-                else -> emptyList()
-            }
-            domains.forEach { url ->
-                val raw = cm.getCookie(url) ?: ""
-                raw.split(";").map { it.trim().substringBefore("=") }.filter { it.isNotEmpty() }.forEach { k ->
-                    cm.setCookie(url, "$k=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/")
-                }
-            }
-            cm.flush()
-            context.getSharedPreferences("cloud_auth_prefs", android.content.Context.MODE_PRIVATE).edit().remove("cookie_${serviceKey.lowercase()}").apply()
-        } catch (_: Exception) {}
-    }
 }

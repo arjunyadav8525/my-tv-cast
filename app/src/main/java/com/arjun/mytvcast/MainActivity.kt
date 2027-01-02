@@ -1576,7 +1576,14 @@ class MainActivity : AppCompatActivity() {
             .setTitle("$serviceName Account")
             .setItems(items) { _, which ->
                 if (which == 0) {
-                    CloudBrowser.open(this, serviceName, loginUrl)
+                    val ndus = prefs.getString("user_tb_ndus", "")?.trim().orEmpty()
+                    CloudBrowser.open(
+                        this,
+                        ndus,
+                        { t, u, ck, ref, auth, kd, mm, co -> playFromCloudBrowser(t, u, ck, ref, auth, kd, mm, co) },
+                        { cloudDocLauncher.launch(arrayOf("video/*", "audio/*", "image/*")) },
+                        { openTeraBoxLoginDialog() }
+                    )
                 } else {
                     CloudBrowser.clearServiceCookies(applicationContext, key)
                     toast("$serviceName logged out")
