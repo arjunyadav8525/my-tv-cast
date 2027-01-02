@@ -79,7 +79,6 @@ object CloudResolver {
             readTimeout = 15000
             setRequestProperty("User-Agent", gdriveUa)
             setRequestProperty("Accept-Encoding", "identity")
-            if (!gCk.isNullOrBlank()) setRequestProperty("Cookie", gCk)
             gdriveAccessToken?.takeIf { it.isNotBlank() }?.let { setRequestProperty("Authorization", "Bearer $it") }
         }
         try {
@@ -198,7 +197,6 @@ object CloudResolver {
         val c = (URL(u).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true; connectTimeout = timeoutMs; readTimeout = timeoutMs
             setRequestProperty("User-Agent", ua); setRequestProperty("Accept-Encoding", "identity")
-            if (!gCk.isNullOrBlank()) setRequestProperty("Cookie", gCk)
             gdriveAccessToken?.takeIf { it.isNotBlank() }?.let { setRequestProperty("Authorization", "Bearer $it") }
             setRequestProperty("Referer", ref)
             if (ck.isNotBlank()) setRequestProperty("Cookie", ck)

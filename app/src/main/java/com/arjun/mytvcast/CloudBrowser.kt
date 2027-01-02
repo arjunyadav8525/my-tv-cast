@@ -263,4 +263,3 @@ object CloudBrowser {
 
     private fun fmtSz(b: Long) = if (b <= 0) "" else if (b >= 1073741824) String.format(java.util.Locale.US, "%.2f GB", b / 1073741824.0) else String.format(java.util.Locale.US, "%.1f MB", b / 1048576.0)
 }
-})
