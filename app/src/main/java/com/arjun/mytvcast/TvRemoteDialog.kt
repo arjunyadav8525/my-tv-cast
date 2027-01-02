@@ -121,7 +121,7 @@ object TvRemoteDialog {
             setOnClickListener { dlg.dismiss() }
         }
         val hdrTitle = TextView(activity).apply {
-            text = "My TV Cast"
+            text = "My Cloud File"
             textSize = 20f; setTextColor(Color.WHITE)
             setTypeface(null, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
@@ -219,7 +219,7 @@ object TvRemoteDialog {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
         mCol.addView(TextView(activity).apply {
-            text = title.ifBlank { "My TV Cast Media" }
+            text = title.ifBlank { "My Cloud File Media" }
             textSize = 16f; setTextColor(Color.WHITE); setTypeface(null, Typeface.BOLD)
             maxLines = 2; ellipsize = TextUtils.TruncateAt.END
         })

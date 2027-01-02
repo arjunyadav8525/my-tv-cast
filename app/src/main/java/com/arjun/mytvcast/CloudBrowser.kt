@@ -33,10 +33,39 @@ object CloudBrowser {
             cm.flush()
             context.getSharedPreferences("cloud_auth_prefs", android.content.Context.MODE_PRIVATE)
                 .edit().remove("cookie_${serviceKey.lowercase()}").apply()
+            CloudResolver.clearCache()
         } catch (e: Exception) {}
     }
 
 
+    fun serviceDomains(k: String) = when (k.lowercase()) {
+        "terabox" -> listOf("https://www.1024terabox.com","https://www.terabox.com","https://www.terabox.app")
+        "gdrive","googledrive" -> listOf("https://drive.google.com","https://accounts.google.com")
+        "onedrive" -> listOf("https://onedrive.live.com","https://login.live.com")
+        "dropbox" -> listOf("https://www.dropbox.com","https://dropbox.com")
+        else -> emptyList()
+    }
+    fun syncServiceCookies(ctx: Context, k: String): String {
+        val ck = CloudResolver.getWebCookies(serviceDomains(k)) ?: ""
+        if (ck.isNotBlank()) ctx.getSharedPreferences("cloud_auth_prefs", Context.MODE_PRIVATE)
+            .edit().putString("cookie_${k.lowercase()}", ck).apply()
+        return ck
+    }
+    fun isConnected(ctx: Context, k: String): Boolean {
+        val key = k.lowercase()
+        val p = ctx.getSharedPreferences("cloud_auth_prefs", Context.MODE_PRIVATE)
+        if (key == "webdav") return !p.getString("dav_url","").isNullOrBlank()
+        val live = syncServiceCookies(ctx, key)
+        val saved = p.getString("cookie_$key","") ?: ""
+        val all = "$live; $saved"
+        return when (key) {
+            "terabox" -> all.contains("ndus=") || all.contains("BDUSS=")
+            "gdrive","googledrive" -> all.contains("SID=") || all.contains("SAPISID=") || !CloudResolver.gdriveAccessToken.isNullOrBlank()
+            "onedrive" -> all.contains("RPSSecAuth=") || all.contains("WLSSC=") || all.contains("MSPAuth=")
+            "dropbox" -> all.contains("jar=") || all.contains("t=") || all.contains("gvc=")
+            else -> false
+        }
+    }
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36"
     data class Entry(val name: String, val path: String, val isDir: Boolean, val size: Long = 0L, val dlink: String = "")
 
@@ -97,7 +126,7 @@ object CloudBrowser {
         return cur to ""
     }
 
-    private fun openTb(a: Activity, dir: String, rawCk: String, onPlay: (String, String, String, String, String, String, String, Boolean) -> Unit, onLogin: () -> Unit) {
+    fun openTb(a: Activity, dir: String, rawCk: String, onPlay: (String, String, String, String, String, String, String, Boolean) -> Unit, onLogin: () -> Unit) {
         val ck = collectTbCookies(rawCk)
         if (!ck.contains("ndus=")) {
             AlertDialog.Builder(a).setTitle("TeraBox Login").setMessage("Folders dekhne ke liye TeraBox login karein (koi API key nahi lagegi).")
@@ -173,7 +202,7 @@ object CloudBrowser {
         }
     }
 
-    private fun openWebDavPrompt(a: Activity, onPlay: (String, String, String, String, String, String, String, Boolean) -> Unit) {
+    fun openWebDavPrompt(a: Activity, onPlay: (String, String, String, String, String, String, String, Boolean) -> Unit) {
         val p = a.getSharedPreferences("webdav_prefs", Context.MODE_PRIVATE)
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(44, 20, 44, 8) }
         val eU = EditText(a).apply { hint = "https://webdav.pcloud.com/"; setText(p.getString("u", "")) }
@@ -234,3 +263,4 @@ object CloudBrowser {
 
     private fun fmtSz(b: Long) = if (b <= 0) "" else if (b >= 1073741824) String.format(java.util.Locale.US, "%.2f GB", b / 1073741824.0) else String.format(java.util.Locale.US, "%.1f MB", b / 1048576.0)
 }
+})
