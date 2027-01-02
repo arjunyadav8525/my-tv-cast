@@ -304,6 +304,24 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         })
+        autoConnectTvOnLaunch()
+    }
+
+    private fun autoConnectTvOnLaunch() {
+        bg.execute {
+            try { proxyServer.start() } catch (_: Exception) {}
+            val dev = DlnaCaster.autoDiscoverFirst(applicationContext)
+            if (dev != null) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed && connectedTv == null) {
+                        connectedTv = dev
+                        DlnaCaster.saveLastDevice(applicationContext, dev)
+                        updateCastIcons()
+                        toast("Auto-Connected: ${dev.name}")
+                    }
+                }
+            }
+        }
     }
 
     private fun bindViews() {
@@ -1131,7 +1149,8 @@ class MainActivity : AppCompatActivity() {
                     playerContainer.visibility = android.view.View.GONE; homeContainer.visibility = android.view.View.VISIBLE
                     drawerLayout.setDrawerLockMode(androidx.drawerlayout.widget.DrawerLayout.LOCK_MODE_UNLOCKED)
                     setFullscreen(false); window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    TvRemoteDialog.show(this@MainActivity, dev, currentTitle) { connectedTv = null; updateCastIcons() }
+                    DlnaCaster.saveLastDevice(applicationContext, dev)
+                    TvRemoteDialog.show(this@MainActivity, dev, currentTitle, proxyServer, "${currentMediaKind.uppercase()} • Chunking Active", { showTvPickerDialog(false) }) { connectedTv = null; updateCastIcons() }
                 } else {
                     toast("Cast fail hua. Dobara TV select karein.")
                     connectedTv = null
