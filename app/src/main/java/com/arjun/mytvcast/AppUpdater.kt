@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -36,6 +37,11 @@ object AppUpdater {
         if (!manual && autoChecked) return
         if (!manual) autoChecked = true
         if (manual) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2028)
+            }
             Toast.makeText(activity, "Checking for updates...", Toast.LENGTH_SHORT).show()
         }
         val curVer = try {
@@ -51,7 +57,7 @@ object AppUpdater {
                     readTimeout = 10000
                 }
                 if (conn.responseCode !in 200..299) {
-                    if (manual) uiToast(activity, "Abhi koi release available nahi hai.")
+                    if (manual) uiToast(activity, "App up to date hai (v$curVer) — koi naya release nahi mila.")
                     return@thread
                 }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }

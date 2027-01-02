@@ -269,7 +269,14 @@ object CloudResolver {
         val name = fileObj.optString("server_filename", "TeraBox Video")
         val fsId = fileObj.optString("fs_id")
 
-        // 1. Try Fast HLS M3U8 Stream first (same as TeraBox Web Player)
+        // 1. Try Full Video dlink FIRST (bypasses 30-second M3U8 preview limit)
+        val dlink = fileObj.optString("dlink")
+        if (dlink.isNotBlank() && isDlinkAlive(dlink, ck, tbUa, ref)) {
+            val (k, m) = detectMedia(name)
+            return ResolvedMedia(dlink, name, ck.ifBlank { null }, tbUa, k, m)
+        }
+
+        // 2. Fallback to HLS M3U8 Stream only if direct dlink is unavailable
         if (shareId.isNotBlank() && uk.isNotBlank() && sign.isNotBlank() && ts.isNotBlank() && fsId.isNotBlank()) {
             for (q in listOf("M3U8_AUTO_720", "M3U8_AUTO_480", "M3U8_AUTO_360")) {
                 val m3u8Url = "$host/share/streaming?uk=$uk&shareid=$shareId&type=$q&fid=$fsId&sign=$sign&timestamp=$ts&jsToken=${enc(jt)}&esl=1&isplayer=1&ehps=1&clienttype=0&app_id=250528&web=1&channel=dubox"
@@ -280,13 +287,6 @@ object CloudResolver {
                     }
                 } catch (_: Exception) {}
             }
-        }
-
-        // 2. Verify dlink before returning (prevents black screen hang)
-        val dlink = fileObj.optString("dlink")
-        if (dlink.isNotBlank() && isDlinkAlive(dlink, ck, tbUa, ref)) {
-            val (k, m) = detectMedia(name)
-            return ResolvedMedia(dlink, name, ck.ifBlank { null }, tbUa, k, m)
         }
         throw IllegalStateException("TB_SNIFF_NEEDED")
     }
