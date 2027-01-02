@@ -273,7 +273,7 @@ object CloudResolver {
         val dlink = fileObj.optString("dlink")
         if (dlink.isNotBlank() && isDlinkAlive(dlink, ck, tbUa, ref)) {
             val (k, m) = detectMedia(name)
-            return ResolvedMedia(dlink, name, ck.ifBlank { null }, tbUa, k, m)
+            return ResolvedMedia(dlink, "[MP4] " + name, ck.ifBlank { null }, tbUa, k, m)
         }
 
         // 2. Fallback to HLS M3U8 Stream only if direct dlink is unavailable
@@ -283,7 +283,7 @@ object CloudResolver {
                 try {
                     val m3 = httpGet(m3u8Url, ck, tbUa, ref, 10000)
                     if (m3.contains("#EXTM3U")) {
-                        return ResolvedMedia(m3u8Url, name, ck.ifBlank { null }, tbUa, "video", "application/vnd.apple.mpegurl")
+                        return ResolvedMedia(m3u8Url, "[M3U8] " + name, ck.ifBlank { null }, tbUa, "video", "application/vnd.apple.mpegurl")
                     }
                 } catch (_: Exception) {}
             }
